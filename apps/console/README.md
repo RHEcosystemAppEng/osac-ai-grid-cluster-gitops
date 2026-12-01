@@ -78,11 +78,11 @@ clusters), two things need the CA:
 
 - The script's own calls go through the Route: run it with `CURL_CA_BUNDLE`
   pointing at a file holding the ingress CA.
-- The backend's calls go to the stored URL, and the backend's image trusts the
-  system roots only: the console chart at the pinned revision has no setting
-  that adds a CA to the backend. Either serve the ingress with a certificate
-  the backend trusts, or set `KEYCLOAK_BACKEND_URL` to Keycloak's in-cluster
-  Service, `http://keycloak.maas-db.svc:8080`, so that the backend's admin API
+- The backend's calls go to the stored URL, and by default the backend trusts
+  only its image's public CAs. Serve the ingress with a certificate the
+  backend trusts, add the ingress CA to the backend
+  ([Private CAs](#private-cas)), or set `KEYCLOAK_BACKEND_URL` to Keycloak's
+  in-cluster Service, `http://keycloak.maas-db.svc:8080`, so that its admin API
   calls stay inside the cluster network and need no TLS trust. Keycloak's
   issued URLs stay public either way because its hostname is fixed by
   `KC_HOSTNAME`. Changing the URL means rerunning the script, which restarts
@@ -90,6 +90,30 @@ clusters), two things need the CA:
 
 Then it restarts the console. Sign in with an OpenShift login that may patch
 ManagedClusters.
+
+## Private CAs
+
+By default the backend trusts only its image's public CAs. If the catalog
+repository or Keycloak uses a certificate from a private CA, set one of these
+under `backend.trustedCABundle` in `application.yaml`, not both:
+
+- `configMapName: <name>`: a ConfigMap in namespace
+  `ai-grid-provider-console` whose key `ca-bundle.crt` holds your CAs. The pod
+  waits for it. On an existing install, create it before you set this. On a
+  first install, create it once Argo CD has created the namespace, when you
+  run `create-secrets.sh`:
+
+  ```sh
+  oc -n ai-grid-provider-console create configmap <name> --from-file=ca-bundle.crt=/path/to/ca.pem
+  ```
+
+- `inject: true`: if the CA is already in `proxy/cluster` `spec.trustedCA`,
+  OpenShift fills a ConfigMap the chart creates. That bundle doesn't hold the
+  default ingress CA, so use `configMapName` for a Keycloak Route signed by it.
+
+If the CAs change later, restart the console. Argo CD reads the catalog
+repository with its own list of CAs, so add the CA to its repository
+certificates too. The chart's README has the details, under "Trusted CAs".
 
 ## Who can change what
 

@@ -161,7 +161,8 @@ as an override when present.
 - Submariner gateway nodes. Every managed cluster gets the add-on with two
   gateways and Globalnet. Label two workers `submariner.io/gateway=true` on each
   cluster, the hub included, because the add-on has no cloud credentials to do it. Over it the site reaches the hub's enrollment service
-  and the MaaS database primary.
+  and the MaaS database primary. A cluster with a single node labels it and runs
+  one gateway, without failover.
 - A default router the other sites can reach. Peers dial the provider gateway
   through it on 443 with TLS passthrough.
 - DNS that returns valid AAAA records for the router's wildcard names, or
@@ -173,8 +174,10 @@ as an override when present.
   itself is fine: answer NODATA) leaves every GridSite Connecting. Check with
   `dig AAAA router-default.apps.<cluster>.<domain>`.
 - Capacity for the sample models: three replicas of 1 CPU and 10Gi memory. A
-  GPU model needs GPU nodes and the NVIDIA operator, which this repository does
-  not install.
+  GPU model needs GPU nodes and the NVIDIA GPU operator: the rhoai chart
+  subscribes the site to NFD and the GPU operator; create their
+  `NodeFeatureDiscovery` and `ClusterPolicy` instances (each operator's CSV
+  carries an example in its `alm-examples` annotation).
 - No registry setup. Policies deliver the pull Secrets and the image mirror.
 
 ## Trusting the MaaS home's ingress CA
@@ -237,8 +240,31 @@ else.
 ## Prerequisites
 
 - Access to an ACM hub cluster and the target managed cluster in one
-  kubeconfig.
-- `kubectl`, `clusteradm`, and `jq` installed locally.
+  kubeconfig, each under its own context. Kubeconfigs from the agent-based
+  installer all name their context and user `admin`, so merging them as they
+  are keeps only one. Rename both first:
+
+  ```sh
+  for c in hub site-a; do   # one per install directory, named as you like
+    KUBECONFIG=$c/auth/kubeconfig kubectl config view --raw -o json \
+      | jq --arg c "$c" '.contexts[0].name = $c | .contexts[0].context.user = "admin-" + $c | .users[0].name = "admin-" + $c' > "$c.json"
+  done
+  KUBECONFIG=$(ls ./*.json | paste -sd: -) kubectl config view --flatten > grid.kubeconfig
+  ```
+
+- `kubectl`, `clusteradm`, and `jq` installed locally. The RBAC that
+  `clusteradm join` v1.4.0 installs does not let the klusterlet operator read
+  the `ocm-tls-profile` ConfigMap that ACM 2.17's operator reads at start, so it
+  runs until its pod first restarts and then crash-loops (the agents keep
+  working). Until a matching `clusteradm` fixes it, grant it on each imported
+  cluster:
+
+  ```sh
+  kubectl -n open-cluster-management create role klusterlet-tls-profile-reader \
+    --verb=get,list,watch --resource=configmaps
+  kubectl -n open-cluster-management create rolebinding klusterlet-tls-profile-reader \
+    --role=klusterlet-tls-profile-reader --serviceaccount=open-cluster-management:klusterlet
+  ```
 - A short, stable cluster name that follows DNS-1123 label rules. Avoid using
   a kubeconfig context or infrastructure hostname as the ACM cluster name.
 - Enough capacity on the target cluster for the applications that the

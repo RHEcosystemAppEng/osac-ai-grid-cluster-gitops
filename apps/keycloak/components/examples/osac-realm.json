@@ -151,6 +151,20 @@
       "webOrigins": [
         "+"
       ],
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ],
       "defaultClientScopes": [
         "web-origins",
         "acr",
@@ -204,6 +218,11 @@
       ],
       "fullScopeAllowed": true,
       "frontchannelLogout": false
+    }
+  ],
+  "groups": [
+    {
+      "name": "ai-grid-provider-admins"
     }
   ],
   "identityProviders": [

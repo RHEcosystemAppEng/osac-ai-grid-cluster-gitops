@@ -154,6 +154,34 @@ def check_tenant_2_fixture(documents):
     assert "/ai-grid-bob" not in carol.get("groups", []), carol.get("groups", [])
 
 
+def check_osac_hub_federation(documents):
+    """The osac realm gives the hub's OpenShift OAuth a groups claim to sync.
+
+    The openshift-oauth-osac client's group-membership mapper emits the user's
+    realm groups as a flat groups claim (name only, no path) on the id_token
+    and UserInfo — the claim the hub IdP's claims.groups reads, which OpenShift
+    syncs into a Group at login. The ai-grid-provider-admins group is what the
+    hub-side ClusterRoleBinding subjects (OSAC-8563); membership lives in the
+    realm, not in git."""
+    realm = tenant_realm(documents, "osac-realm.json")
+    groups = {group["name"] for group in realm["groups"]}
+    assert "ai-grid-provider-admins" in groups, groups
+    client = next(
+        client for client in realm["clients"] if client["clientId"] == "openshift-oauth-osac"
+    )
+    mappers = [mapper for mapper in client["protocolMappers"] if mapper["name"] == "groups"]
+    assert len(mappers) == 1, mappers
+    mapper = mappers[0]
+    assert mapper["protocolMapper"] == "oidc-group-membership-mapper", mapper
+    assert mapper["config"] == {
+        "claim.name": "groups",
+        "full.path": "false",
+        "id.token.claim": "true",
+        "access.token.claim": "false",
+        "userinfo.token.claim": "true",
+    }, mapper
+
+
 def check_tenant_client_scopes(documents):
     for name in ("grid-tenant-1-idp-realm.json", "grid-tenant-2-idp-realm.json"):
         realm = tenant_realm(documents, name)
@@ -237,6 +265,7 @@ def main():
             check_identity_providers(realms[overlay])
             check_tenant_2_fixture(documents)
             check_tenant_client_scopes(documents)
+            check_osac_hub_federation(documents)
     check_maas_policy()
     print("identity contract render checks: ok")
 

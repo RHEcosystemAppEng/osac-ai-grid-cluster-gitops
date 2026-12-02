@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: maas-db
 resources:
   - ../../../base/manifests/saas-realm-sync.yaml
+  - ../../../components/examples/osac-hub-federation.yaml
 patches:
   - path: ../../../components/examples/saas-realm-sync.patch.yaml
 configMapGenerator:

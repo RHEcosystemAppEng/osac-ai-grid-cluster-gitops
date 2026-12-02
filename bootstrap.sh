@@ -106,7 +106,18 @@ wait_for_argocd_controller_resources
 
 oc apply -f "bootstrap/${profile:+${profile}/}applicationset.yaml"
 oc apply -f bootstrap/openshift-gitops-admin.yaml
-oc patch consoles.operator.openshift.io cluster --patch '{ "spec": { "plugins": ["gitops-plugin"] } }' --type=merge
+# Add the GitOps console plugin to the ones already enabled; a merge patch would replace the list.
+add_console_plugin() {
+  local plugin="$1" enabled
+  enabled=$(oc get consoles.operator.openshift.io cluster -o jsonpath='{.spec.plugins[*]}') || return 1
+  case " ${enabled} " in *" ${plugin} "*) return 0 ;; esac
+  if [ -z "$enabled" ]; then
+    oc patch consoles.operator.openshift.io cluster --type=json -p "[{\"op\":\"add\",\"path\":\"/spec/plugins\",\"value\":[\"${plugin}\"]}]"
+  else
+    oc patch consoles.operator.openshift.io cluster --type=json -p "[{\"op\":\"add\",\"path\":\"/spec/plugins/-\",\"value\":\"${plugin}\"}]"
+  fi
+}
+add_console_plugin gitops-plugin
 
 # Seed only the hub-side Quay credential. The rhoai-prerequisites ACM app
 # distributes the registry mirror and pull secret to every managed cluster.

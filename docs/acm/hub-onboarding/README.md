@@ -42,7 +42,7 @@ BOOTSTRAP_PROFILE=dedicated-hub ./bootstrap.sh
 
 Without `BOOTSTRAP_PROFILE`, bootstrap.sh installs a hub that is also a site, for development and test only.
 
-The dedicated hub installs its own cert-manager Operator. If the hub already runs one, bootstrap.sh stops before making any change: use a hub without it, or uninstall it first. Uninstalling the Operator in the console leaves its OperatorGroup in `cert-manager-operator`; delete that too.
+The dedicated hub installs its own cert-manager Operator, which can't run beside another one: OLM fails both. If the hub already runs one, bootstrap.sh stops before making any change. To keep the hub's cert-manager, for example the platform's when it also issues the cluster's ingress and API certificates, delete the `- path: apps/cert-manager/application.yaml` line from [bootstrap/dedicated-hub/applicationset.yaml](../../../bootstrap/dedicated-hub/applicationset.yaml) in your fork, commit, push it to the branch the hub tracks and run bootstrap.sh again. It then checks that the hub has a running cert-manager, that `cert-manager-operator` has at most one OperatorGroup and, on a hub where this repository installed cert-manager before, that Argo CD has removed its cert-manager Application.
 
 bootstrap.sh installs the openshift-gitops-operator Subscription, waits for the Argo CRDs, sets the Argo CD application controller's resources from apps/gitops-config/manifests/argocd.yaml, applies the root ApplicationSet, bootstrap/dedicated-hub/applicationset.yaml for the dedicated hub (bootstrap/applicationset.yaml over apps/*/application.yaml without a profile), and adds the GitOps plugin to the OpenShift console's enabled plugins. Argo then syncs every app from the fork.
 

@@ -1,0 +1,313 @@
+# The hub-side half of OSAC single login (OSAC-8563): point the hub's
+# OpenShift OAuth at this Keycloak's osac realm, the same realm the MaaS
+# tenant OIDC and the osac-ui client use. The realm-side half (client
+# openshift-oauth-osac with the groups claim, group
+# ai-grid-provider-admins) lives in osac-realm.json; this reconciler only
+# wires the hub to it.
+#
+# A PostSync hook rather than a Policy: the IdP's clientSecret must be
+# copied from the generated keycloak-secrets into openshift-config (the
+# OAuth server reads secrets only there), and the identityProviders list
+# must be merged, never replaced — a musthave template would let a stale
+# entry drift, and a full patch would drop every other provider. The Job
+# keeps exactly one entry named osac and leaves the rest alone, like the
+# validated lab bootstrap it replaces (ai-grid-env-setup bootstrap/37).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - keycloak-secrets
+    verbs:
+      - get
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    resourceNames:
+      - keycloak
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+subjects:
+  - kind: ServiceAccount
+    name: osac-hub-federation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: osac-hub-federation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+rules:
+  # The Keycloak route's certificate chains to the cluster router's CA,
+  # published as openshift-config-managed/router-ca: the CA the hub's IdP
+  # must trust. Public CA material, readable cluster-wide by design.
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    resourceNames:
+      - router-ca
+    verbs:
+      - get
+  # The IdP's trust material in openshift-config: the OAuth server reads
+  # secrets and config maps only there.
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - osac-federation
+    verbs:
+      - create
+      - get
+      - update
+      - patch
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    resourceNames:
+      - osac-federation-ca
+    verbs:
+      - create
+      - get
+      - update
+      - patch
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - oauths
+    resourceNames:
+      - cluster
+    verbs:
+      - get
+      - patch
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+    resourceNames:
+      - ai-grid-osac-provider-admin
+    verbs:
+      - create
+      - get
+      - update
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+subjects:
+  - kind: ServiceAccount
+    name: osac-hub-federation
+    namespace: maas-db
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: osac-hub-federation
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: osac-hub-federation
+    spec:
+      restartPolicy: Never
+      serviceAccountName: osac-hub-federation
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: federate
+          image: registry.redhat.io/openshift4/ose-cli@sha256:75bd612f3d2b4dbddcbd7a48e12b5cb4d36e4a2683e7f48209e40596e0fbfc30
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: OSAC_HUB_OAUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-secrets
+                  key: OSAC_HUB_OAUTH_SECRET
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -Eeuo pipefail
+
+              die() { echo "ERROR: $*" >&2; exit 1; }
+              log() { echo "osac-hub-federation: $*"; }
+              auth_condition() {
+                oc get clusteroperator authentication \
+                  -o jsonpath="{.status.conditions[?(@.type==\"$1\")].status}"
+              }
+
+              # Scratch files for the CA and the oauth patch; removed on
+              # any exit, die included.
+              ca_file="" oauth_file="" patch_file=""
+              trap 'rm -f "$ca_file" "$oauth_file" "$patch_file"' EXIT
+
+              # The issuer is this Keycloak's route plus the osac realm:
+              # the same host the browser's osac-ui session cookie lives
+              # on, which is what makes the hub's OAuth exchange silent.
+              route_host="$(oc -n maas-db get route keycloak -o jsonpath='{.status.ingress[0].host}')"
+              [[ -n "$route_host" ]] || die "route keycloak has no ingress host"
+              issuer="https://${route_host}/realms/osac"
+              log "issuer ${issuer}"
+
+              # The router's CA, which signs the route's certificate: the
+              # CA the IdP entry will reference as a ConfigMap in
+              # openshift-config (openID.ca reads a ConfigMap, not a
+              # Secret).
+              oc -n openshift-config-managed get configmap router-ca -o jsonpath='{.data.ca\.crt}' \
+                | oc -n openshift-config create configmap osac-federation-ca \
+                    --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml \
+                | oc apply -f - >/dev/null
+
+              # Discovery preflight with that CA: fail the sync here, not
+              # at the login page, if the realm is down or the CA wrong.
+              ca_file="$(mktemp)"
+              oc -n openshift-config get configmap osac-federation-ca \
+                -o jsonpath='{.data.ca\.crt}' > "$ca_file"
+              python3 - "$issuer" "$ca_file" <<'PYEOF' || die "realm discovery failed for ${issuer} (realm down or CA mismatch)"
+              import json, ssl, sys, urllib.request
+              issuer, ca_file = sys.argv[1], sys.argv[2]
+              context = ssl.create_default_context(cafile=ca_file)
+              with urllib.request.urlopen(f"{issuer}/.well-known/openid-configuration",
+                                          context=context, timeout=30) as response:
+                  json.load(response)
+              PYEOF
+
+              # The IdP's client secret, handed from the generated
+              # keycloak-secrets to where the OAuth server reads it.
+              oc -n openshift-config create secret generic osac-federation \
+                --from-literal=clientSecret="${OSAC_HUB_OAUTH_SECRET}" --dry-run=client -o yaml \
+                | oc apply -f - >/dev/null
+
+              # One IdP entry named osac: keep every other provider, add
+              # or replace only this one. A full-list patch would drop
+              # providers we know nothing about.
+              oauth_file="$(mktemp)"
+              patch_file="$(mktemp)"
+              oc get oauth cluster -o json > "$oauth_file"
+              OSAC_ISSUER="$issuer" python3 - "$oauth_file" > "$patch_file" <<'PYEOF'
+              import json, os, sys
+              idp = {
+                  "name": "osac", "mappingMethod": "claim", "type": "OpenID",
+                  "openID": {
+                      "issuer": os.environ["OSAC_ISSUER"],
+                      "clientID": "openshift-oauth-osac",
+                      "clientSecret": {"name": "osac-federation"},
+                      "ca": {"name": "osac-federation-ca"},
+                      "claims": {"preferredUsername": ["preferred_username"],
+                                 "name": ["name"], "email": ["email"],
+                                 "groups": ["groups"]},
+                  },
+              }
+              with open(sys.argv[1]) as stream:
+                  oauth = json.load(stream)
+              providers = [p for p in oauth.get("spec", {}).get("identityProviders", [])
+                           if p.get("name") != "osac"]
+              providers.append(idp)
+              json.dump({"spec": {"identityProviders": providers}}, sys.stdout)
+              PYEOF
+              oc patch oauth cluster --type merge --patch-file "$patch_file" >/dev/null
+              log "identity provider osac -> ${issuer}"
+
+              # The authentication operator rolls the oauth-openshift
+              # pods; wait until it has observed the patch
+              # (Progressing=True at least once) and settled again. A
+              # no-op rerun that never reports Progressing is legitimate,
+              # so it is warned about, not fatal.
+              seen_progressing=false
+              for _ in $(seq 1 90); do
+                prog="$(auth_condition Progressing)"
+                [[ "$prog" == True ]] && seen_progressing=true
+                if [[ "$seen_progressing" == true && "$prog" == False \
+                    && "$(auth_condition Available)" == True ]]; then
+                  break
+                fi
+                sleep 10
+              done
+              [[ "$seen_progressing" == true ]] \
+                || log "warning: authentication never reported Progressing (no-op rerun?)"
+              [[ "$(auth_condition Available)" == True ]] \
+                || die "clusteroperator authentication not Available after adding IdP osac"
+
+              # The group the IdP's groups claim syncs at login gets
+              # provider-admin: the ClusterRole the provider console
+              # creates, bound to the OpenShift Group the first member
+              # login creates.
+              oc get clusterrole ai-grid-provider-admin >/dev/null 2>&1 \
+                || die "ClusterRole ai-grid-provider-admin missing: deploy the provider console first"
+              python3 - <<'PYEOF' | oc apply -f - >/dev/null
+              import json, sys
+              json.dump({
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "ClusterRoleBinding",
+                  "metadata": {"name": "ai-grid-osac-provider-admin"},
+                  "roleRef": {"apiGroup": "rbac.authorization.k8s.io",
+                              "kind": "ClusterRole",
+                              "name": "ai-grid-provider-admin"},
+                  "subjects": [{"apiGroup": "rbac.authorization.k8s.io",
+                                "kind": "Group",
+                                "name": "ai-grid-provider-admins"}],
+              }, sys.stdout)
+              PYEOF
+              log "identity provider osac federated (group ai-grid-provider-admins -> ai-grid-provider-admin)"

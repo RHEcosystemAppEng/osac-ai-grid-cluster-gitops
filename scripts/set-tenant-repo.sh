@@ -24,9 +24,10 @@ check() {
       want {if ($0 !~ /^[[:space:]]*(targetRevision|revision):[[:space:]]*[^[:space:]]+/) {print f": source without a revision after its repoURL"; bad=1}; want=0}
       END {exit bad}' "$f" || bad=1
   done < <(sources)
-  # No other copy of this repository is named anywhere.
-  stray=$(grep -rnE --include='*.yaml' 'repoURL:[[:space:]]*\S*ai-grid-tenant' . | grep -vF "repoURL: $current" || true)
-  [[ -z $stray ]] || { echo "error: sources name another tenant repository:" >&2; echo "$stray" >&2; bad=1; }
+  # No other copy of this repository is named anywhere: not upstream, another
+  # fork, or its old name ai-grid-tenant.
+  stray=$(grep -rnE --include='*.yaml' 'repoURL:[[:space:]]*\S*(ai-grid-tenant|ai-grid-cluster-gitops)' . | grep -vF "repoURL: $current" || true)
+  [[ -z $stray ]] || { echo "error: sources name another copy of this repository:" >&2; echo "$stray" >&2; bad=1; }
   ((bad == 0)) && echo "ok: $(sources | wc -l) files point at $current"
   return "$bad"
 }

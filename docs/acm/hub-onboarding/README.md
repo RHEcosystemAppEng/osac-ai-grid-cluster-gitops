@@ -15,6 +15,8 @@ git commit -am "Point Argo at this fork" && git push
 
 Use your actual fork URL and replace `main` with your deployment branch.
 
+`set-tenant-repo.sh` doesn't change the catalog. A fork's hub still deploys models and subscriptions from [ai-grid-cloud/ai-grid-shared-catalog](https://github.com/ai-grid-cloud/ai-grid-shared-catalog), and its provider console commits there. To use your own catalog repository, replace that URL in [apps/acm-models/hub/catalog-03-appprojects.yaml](../../../apps/acm-models/hub/catalog-03-appprojects.yaml), [apps/acm-models/hub/catalog-04-applicationsets.yaml](../../../apps/acm-models/hub/catalog-04-applicationsets.yaml) and `backend.git.url` in [apps/console/application.yaml](../../../apps/console/application.yaml) before you push, and create the console's catalog token for that repository.
+
 Then, as cluster-admin on the hub:
 
 ```bash
@@ -30,15 +32,19 @@ oc create namespace redhat-ai-grid
 oc create namespace redhat-ods-operator
 ```
 
-For all installations, set the pull secrets and run bootstrap:
+For all installations, set the pull secrets and bootstrap a [dedicated hub](#dedicated-hub), the only supported hub:
 
 ```bash
 export RHOAI_QUAY_PULL_SECRET=<base64 of user:password for quay.io/rhoai>
 export RHOAI_STAGE_PULL_SECRET=<base64 of user:password for registry.stage.redhat.io>   # needed for model images pulled through the rhaii mirrors
-./bootstrap.sh
+BOOTSTRAP_PROFILE=dedicated-hub ./bootstrap.sh
 ```
 
-bootstrap.sh installs the openshift-gitops-operator Subscription, waits for the Argo CRDs, sets the Argo CD application controller's resources from apps/gitops-config/manifests/argocd.yaml, and then applies a root ApplicationSet over apps/*/application.yaml. Argo then syncs every app from the fork.
+Without `BOOTSTRAP_PROFILE`, bootstrap.sh installs a hub that is also a site, for development and test only.
+
+The dedicated hub installs its own cert-manager Operator. If the hub already runs one, bootstrap.sh stops before making any change: use a hub without it, or uninstall it first. Uninstalling the Operator in the console leaves its OperatorGroup in `cert-manager-operator`; delete that too.
+
+bootstrap.sh installs the openshift-gitops-operator Subscription, waits for the Argo CRDs, sets the Argo CD application controller's resources from apps/gitops-config/manifests/argocd.yaml, applies the root ApplicationSet, bootstrap/dedicated-hub/applicationset.yaml for the dedicated hub (bootstrap/applicationset.yaml over apps/*/application.yaml without a profile), and adds the GitOps plugin to the OpenShift console's enabled plugins. Argo then syncs every app from the fork.
 
 After `bootstrap.sh` completes, run this manual check. `READY` confirms registration
 prerequisites only; it does not check MultiClusterHub completion or Argo cluster
@@ -62,6 +68,8 @@ oc apply -f bootstrap/dedicated-hub/applicationset.yaml   # dedicated hub
 Every Application it generates syncs from Git on its own.
 
 Both roots set `preserveResourcesOnDeletion: true`: deleting a root, or removing an app from its generator, removes the Application but leaves its deployed resources running, so clean those up separately. An explicit cascading delete from the Argo UI or API can still delete an Application's unprotected resources.
+
+Next, create the provider console's Secrets and OAuthClient ([Provider console](#provider-console)). Until they exist, the console Application isn't Healthy.
 
 ## Installing ACM
 

@@ -42,6 +42,7 @@ SOURCES = {
     "KEYCLOAK_CLIENT_SECRET": ("secretKeyRef", "keycloak-secrets", "KEYCLOAK_CLIENT_SECRET"),
     "GRID_TENANT_1_BROKER_CLIENT_SECRET": ("secretKeyRef", "keycloak-secrets", "GRID_TENANT_1_BROKER_CLIENT_SECRET"),
     "GRID_TENANT_2_BROKER_CLIENT_SECRET": ("secretKeyRef", "keycloak-secrets", "GRID_TENANT_2_BROKER_CLIENT_SECRET"),
+    "OSAC_HUB_OAUTH_SECRET": ("secretKeyRef", "keycloak-secrets", "OSAC_HUB_OAUTH_SECRET"),
     "KEYCLOAK_REDIRECT_URIS_CLIENT_SECRET": (
         "secretKeyRef", "keycloak-redirect-uris-secret", "KEYCLOAK_REDIRECT_URIS_CLIENT_SECRET"),
     SYNC_SECRET: ("secretKeyRef", "keycloak-realm-sync-secret", SYNC_SECRET),
@@ -133,6 +134,7 @@ def check_hook_pod(job, name):
 
 
 TENANT_REALM_FILES = ("grid-tenant-1-idp-realm.json", "grid-tenant-2-idp-realm.json")
+OSAC_REALM_FILE = "osac-realm.json"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 
@@ -196,7 +198,7 @@ def check_overlay(overlay, with_examples, with_hooks):
     saas_source = "components/examples/saas-realm.json" if with_examples else "base/manifests/realms/saas-realm.json"
     assert realm_import["data"]["saas-realm.json"] == open(os.path.join(APP, saas_source)).read(), overlay
     if with_examples:
-        assert set(realm_import["data"]) == {"saas-realm.json", *TENANT_REALM_FILES}, overlay
+        assert set(realm_import["data"]) == {"saas-realm.json", OSAC_REALM_FILE, *TENANT_REALM_FILES}, overlay
         user_ids = []
         for name in TENANT_REALM_FILES:
             content = realm_import["data"][name]
@@ -239,6 +241,7 @@ def check_overlay(overlay, with_examples, with_hooks):
     known = set(re.search(r"^placeholders=\(\n(.*?)\n\)$", scripts["data"]["render-realm.sh"],
                           re.MULTILINE | re.DOTALL).group(1).split())
     for name in ("base/manifests/realms/saas-realm.json", "components/examples/saas-realm.json",
+                 "components/examples/osac-realm.json",
                  "components/examples/grid-tenant-1-idp-realm.json",
                  "components/examples/grid-tenant-2-idp-realm.json"):
         assert placeholders(open(os.path.join(APP, name)).read()) <= known, name

@@ -25,6 +25,7 @@ all_placeholders=(
   KEYCLOAK_CLIENT_ID KEYCLOAK_HOME_URL KEYCLOAK_PUBLIC_URL KEYCLOAK_REDIRECT_URI
   KEYCLOAK_CLIENT_SECRET KEYCLOAK_REDIRECT_URIS_CLIENT_SECRET KEYCLOAK_REALM_SYNC_CLIENT_SECRET
   GRID_TENANT_1_BROKER_CLIENT_SECRET GRID_TENANT_2_BROKER_CLIENT_SECRET
+  OSAC_HUB_OAUTH_SECRET
   GRID_TENANT_1_TEST_USER_PASSWORD GRID_TENANT_2_TEST_USER_PASSWORD KEYCLOAK_SIGNING_KEYSTORE_PASSWORD
 )
 
@@ -56,7 +57,7 @@ for overlay in core default; do
 done
 [[ "$(cd "$TMP_DIR/core/opt/keycloak/data/import/create-only" && ls | tr '\n' ' ')" == "saas-realm.json " ]]
 [[ "$(cd "$TMP_DIR/default/opt/keycloak/data/import/create-only" && ls | tr '\n' ' ')" == \
-  "grid-tenant-1-idp-realm.json grid-tenant-2-idp-realm.json saas-realm.json " ]]
+  "grid-tenant-1-idp-realm.json grid-tenant-2-idp-realm.json osac-realm.json saas-realm.json " ]]
 
 # The sync hook's render, with only the values its Job gets: it renders saas,
 # and fails when one of them is missing.

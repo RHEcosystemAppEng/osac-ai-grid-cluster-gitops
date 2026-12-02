@@ -1,0 +1,266 @@
+{
+  "realm": "osac",
+  "enabled": true,
+  "keycloakVersion": "26.8.0",
+  "loginWithEmailAllowed": true,
+  "verifyEmail": false,
+  "organizationsEnabled": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "clients": [
+    {
+      "clientId": "maas-api",
+      "name": "MaaS API audience",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "bearerOnly": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "roles",
+        "profile",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "organization",
+        "offline_access",
+        "microprofile-jwt"
+      ],
+      "fullScopeAllowed": false,
+      "frontchannelLogout": false
+    },
+    {
+      "clientId": "maas-osac",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "bearerOnly": false,
+      "redirectUris": [
+        "http://127.0.0.1:9876/callback",
+        "https://maas.apps.sno-02.maas-lab.example.com/oauth2/callback"
+      ],
+      "webOrigins": [
+        "https://maas.apps.sno-02.maas-lab.example.com"
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "roles",
+        "profile",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "organization",
+        "offline_access",
+        "microprofile-jwt"
+      ],
+      "fullScopeAllowed": true,
+      "frontchannelLogout": false,
+      "protocolMappers": [
+        {
+          "name": "token_use",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": {
+            "id.token.claim": "false",
+            "introspection.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "token_use",
+            "jsonType.label": "String",
+            "claim.value": "access"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": {
+            "introspection.token.claim": "true",
+            "claim.value": "[\"ai-grid-users\"]",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "groups",
+            "jsonType.label": "JSON"
+          }
+        },
+        {
+          "name": "MaaS audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "maas-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "org_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": {
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "org_id",
+            "jsonType.label": "String",
+            "claim.value": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "openshift-oauth-osac",
+      "name": "OpenShift OAuth OSAC",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${OSAC_HUB_OAUTH_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "bearerOnly": false,
+      "redirectUris": [
+        "https://oauth-openshift.apps.sno-01.maas-lab.example.com/oauth2callback/osac"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "roles",
+        "profile",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "organization",
+        "offline_access",
+        "microprofile-jwt"
+      ],
+      "fullScopeAllowed": true,
+      "frontchannelLogout": false
+    },
+    {
+      "clientId": "osac-ui",
+      "name": "OSAC UI (lab)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "bearerOnly": false,
+      "redirectUris": [
+        "http://localhost:18080/callback",
+        "http://localhost:18080/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "roles",
+        "profile",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "organization",
+        "offline_access",
+        "microprofile-jwt"
+      ],
+      "fullScopeAllowed": true,
+      "frontchannelLogout": false
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "grid-tenant-1-idp",
+      "displayName": "Grid Tenant 1",
+      "providerId": "oidc",
+      "enabled": true,
+      "trustEmail": true,
+      "hideOnLogin": true,
+      "firstBrokerLoginFlowAlias": "first broker login",
+      "config": {
+        "validateSignature": "true",
+        "userInfoUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-1-idp/protocol/openid-connect/userinfo",
+        "clientId": "saas-broker",
+        "tokenUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-1-idp/protocol/openid-connect/token",
+        "jwksUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-1-idp/protocol/openid-connect/certs",
+        "issuer": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-1-idp",
+        "pkceMethod": "S256",
+        "useJwksUrl": "true",
+        "pkceEnabled": "true",
+        "clientAuthMethod": "client_secret_post",
+        "authorizationUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-1-idp/protocol/openid-connect/auth",
+        "logoutUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-1-idp/protocol/openid-connect/logout",
+        "syncMode": "FORCE",
+        "clientSecret": "${GRID_TENANT_1_BROKER_CLIENT_SECRET}",
+        "defaultScope": "openid email profile"
+      },
+      "types": [
+        "USER_AUTHENTICATION",
+        "CLIENT_ASSERTION",
+        "TRUST_MATERIAL",
+        "EXCHANGE_EXTERNAL_TOKEN",
+        "JWT_AUTHORIZATION_GRANT"
+      ]
+    }
+  ],
+  "identityProviderMappers": [
+    {
+      "name": "AI Grid local username",
+      "identityProviderAlias": "grid-tenant-1-idp",
+      "identityProviderMapper": "oidc-username-idp-mapper",
+      "config": {
+        "template": "${UUID}",
+        "syncMode": "IMPORT",
+        "target": "LOCAL"
+      }
+    },
+    {
+      "name": "AI Grid preferred username",
+      "identityProviderAlias": "grid-tenant-1-idp",
+      "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+      "config": {
+        "syncMode": "FORCE",
+        "claim": "preferred_username",
+        "user.attribute": "maas_preferred_username"
+      }
+    }
+  ]
+}

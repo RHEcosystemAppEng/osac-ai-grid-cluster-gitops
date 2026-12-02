@@ -10,10 +10,16 @@ configMapGenerator:
   # it doesn't exist, like the base realm. The tenant realms stand in for an
   # organization's own identity provider, whose admin manages its users and
   # groups at runtime.
+  # The osac single-login realm: the MaaS client maas-osac (token contract:
+  # aud=maas-api, token_use=access, org_id, groups), the osac-ui and hub-OAuth
+  # relying-party clients, and the grid-tenant-1 identity provider it brokers.
+  # Imported only when it doesn't exist, like the base realm; the live lab's
+  # osac realm is hand-configured and stays as it is until a sync path exists.
   - name: keycloak-realm-import
     behavior: merge
     files:
       - saas-realm.json
+      - osac-realm.json
       - grid-tenant-1-idp-realm.json
       - grid-tenant-2-idp-realm.json
 patches:

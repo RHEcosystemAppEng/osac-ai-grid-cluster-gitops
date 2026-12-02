@@ -16,9 +16,11 @@ req=$(read_mem requests); lim=$(read_mem limits)
 cat > "$T/bin/oc" <<'END_STUB'
 #!/usr/bin/env bash
 # Logs each call; answers the Argo CD phase wait; STUB_PATCH_RC fails the controller patch;
-# STUB_STS_LIMIT is the controller StatefulSet's memory limit; STUB_ROLLOUT_RC fails its rollout status.
+# STUB_STS_LIMIT is the controller StatefulSet's memory limit; STUB_ROLLOUT_RC fails its rollout status;
+# STUB_OGS lists OperatorGroups in cert-manager-operator (name|instance-label|tracking-id lines).
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$*" in
+  *"get operatorgroups.operators.coreos.com"*) printf '%b' "${STUB_OGS:-}" ;;
   *"get argocd openshift-gitops"*) printf Available ;;
   *"get statefulset openshift-gitops-application-controller"*) printf '%s' "${STUB_STS_LIMIT:-}" ;;
   *"rollout status statefulset/openshift-gitops-application-controller"*) exit "${STUB_ROLLOUT_RC:-0}" ;;
@@ -81,6 +83,12 @@ run "$T/hub" "$T/hub.log" BOOTSTRAP_PROFILE=dedicated-hub && rc=0 || rc=$?
 check "dedicated-hub: bootstrap succeeds" [ "$rc" -eq 0 ]
 check "dedicated-hub: Available, then patch, then rollout wait, then root" ordered "$T/hub.log" bootstrap/dedicated-hub/applicationset.yaml
 check "dedicated-hub: patch carries argocd.yaml's values" payload_ok "$T/hub.log"
+
+setup "$T/certmgr" "$manifest"
+run "$T/certmgr" "$T/certmgr.log" BOOTSTRAP_PROFILE=dedicated-hub STUB_OGS='cert-manager-operator-og||\n' && rc=0 || rc=$?
+check "dedicated-hub on a hub with cert-manager: bootstrap fails" [ "$rc" -ne 0 ]
+check "dedicated-hub on a hub with cert-manager: only reads, no apply or patch" \
+  bash -c "! grep -qvE '^get ' '$T/certmgr.log'"
 
 printf 'apiVersion: argoproj.io/v1beta1\nkind: ArgoCD\nmetadata:\n  name: openshift-gitops\nspec: {}\n' > "$T/empty.yaml"
 setup "$T/empty" "$T/empty.yaml"

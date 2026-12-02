@@ -8,6 +8,43 @@ case "$profile" in
   ""|dedicated-hub) ;;
   *) echo "ERROR: unknown BOOTSTRAP_PROFILE ${profile}." >&2; exit 1 ;;
 esac
+# The dedicated-hub root installs cert-manager from apps/cert-manager, with its own
+# OperatorGroup in cert-manager-operator. OLM can't install into a namespace with two
+# OperatorGroups, so on a hub that already runs cert-manager both the platform's and
+# the library's stop being managed. Refuse before any write. Only the library's own
+# OperatorGroup, tracked by Argo CD's cert-manager Application, is allowed, so a rerun
+# passes. The platform's CLI install uses the same name, so the name alone isn't enough.
+check_no_other_cert_manager() {
+  local ogs csvs other="" og label tracking ns csv copied library=false
+  if ! ogs=$(oc get operatorgroups.operators.coreos.com -n cert-manager-operator \
+      -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.labels.app\.kubernetes\.io/instance}{"|"}{.metadata.annotations.argocd\.argoproj\.io/tracking-id}{"\n"}{end}') ||
+    ! csvs=$(oc get clusterserviceversions.operators.coreos.com -A \
+      -o jsonpath='{range .items[*]}{.metadata.namespace}{"|"}{.metadata.name}{"|"}{.metadata.labels.olm\.copiedFrom}{"\n"}{end}'); then
+    echo "ERROR: can't read OperatorGroups and ClusterServiceVersions to check for an existing cert-manager (oc's error is above). Log in as cluster-admin and run it again; nothing was changed." >&2
+    return 1
+  fi
+  while IFS='|' read -r og label tracking; do
+    [ -n "$og" ] || continue
+    if [ "$og" = openshift-cert-manager-operator ] && { [ "$label" = cert-manager ] || [ "${tracking%%:*}" = cert-manager ]; }; then
+      library=true
+    else
+      other="OperatorGroup cert-manager-operator/${og}"
+    fi
+  done <<<"$ogs"
+  if [ -z "$other" ] && [ "$library" = false ]; then
+    while IFS='|' read -r ns csv copied; do
+      case "$csv" in cert-manager-operator.*) [ -n "$copied" ] || { other="ClusterServiceVersion ${ns}/${csv}"; break; } ;; esac
+    done <<<"$csvs"
+  fi
+  if [ -n "$other" ]; then
+    echo "ERROR: this hub already runs cert-manager (${other}). The dedicated-hub profile installs its own, and OLM fails both. Use a hub without the cert-manager Operator, or uninstall it first and delete what the uninstall leaves, including the OperatorGroup. Nothing was changed." >&2
+    return 1
+  fi
+}
+if [ "$profile" = dedicated-hub ]; then
+  check_no_other_cert_manager
+fi
+
 oc apply -f bootstrap/namespace.yaml
 oc apply -f bootstrap/gitops-operator-group.yaml
 oc apply -f bootstrap/openshift-gitops-sub.yaml

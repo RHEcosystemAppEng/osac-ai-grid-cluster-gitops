@@ -34,12 +34,12 @@ job_count="$(
   awk 'BEGIN { RS = "---" } $0 ~ /kind: Job/ { count += 1 } END { print count + 0 }' \
     "$tmpdir/jobs.yaml"
 )"
-[[ "$job_count" == 2 ]] || {
-  echo "the direct jobs render contains $job_count Jobs, expected 2" >&2
+[[ "$job_count" == 3 ]] || {
+  echo "the direct jobs render contains $job_count Jobs, expected 3" >&2
   exit 1
 }
 
-for name in keycloak-realm-sync-bootstrap keycloak-saas-realm-sync; do
+for name in keycloak-realm-sync-bootstrap keycloak-saas-realm-sync osac-hub-federation; do
   grep -q "name: $name" "$tmpdir/jobs.yaml" || {
     echo "the direct jobs render lacks Job $name" >&2
     exit 1

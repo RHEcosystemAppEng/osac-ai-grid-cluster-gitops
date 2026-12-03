@@ -1,0 +1,546 @@
+# The hub-side half of OSAC single login (OSAC-8563): point the hub's
+# OpenShift OAuth at the osac Keycloak realm, the same realm the MaaS
+# tenant OIDC and the osac-ui client use. The realm-side half (client
+# openshift-oauth-osac with the groups claim, group
+# ai-grid-provider-admins) lives in osac-realm.json in lab mode, or in the
+# osac-installer's realm for production; this reconciler only wires the hub
+# to it.
+#
+# Two input modes, chosen by OSAC_ISSUER (see docs/osac-hub-federation/):
+#
+# - Lab mode (default, OSAC_ISSUER empty): everything is local. The issuer
+#   is this cluster's Keycloak route, the client secret comes from the
+#   generated keycloak-secrets, and the CA is the local router's.
+#
+# - Production mode (OSAC_ISSUER set): the realm is the OSAC installer's
+#   Keycloak on the OSAC management cluster (osac-installer secret
+#   keycloak-client-secrets, key osac-hub-oauth). The client secret and CA
+#   are consumed, not minted: openshift-config/osac-federation and
+#   openshift-config/osac-federation-ca must already exist, handed off per
+#   the README's production-mode runbook.
+#
+# A PostSync hook rather than a Policy: the IdP's clientSecret must be
+# copied from the generated keycloak-secrets into openshift-config (the
+# OAuth server reads secrets only there), and the identityProviders list
+# must be merged, never replaced — a musthave template would let a stale
+# entry drift, and a full patch would drop every other provider. The Job
+# keeps exactly one entry named osac and leaves the rest alone, like the
+# validated lab bootstrap it replaces (ai-grid-env-setup bootstrap/37).
+#
+# When GRID_ID and OSAC_PROXY_REDIRECTS are set, the Job also creates the
+# OSAC UI proxy's OAuthClient and emits the grids.json entry the OSAC side
+# consumes (osac-ui chart's ui.grids, secret key grids.json): the hand-off
+# half of the embedder contract, replacing ai-grid-env-setup bootstrap/38.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+rules:
+  # Lab mode only: the generated client secret for the realm's
+  # openshift-oauth-osac client.
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - keycloak-secrets
+    verbs:
+      - get
+  # Grids emission: the proxy OAuthClient's secret (kept across reruns)
+  # and the emitted grids.json entry. create cannot be narrowed by
+  # resourceNames, so it gets its own rule.
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - ai-grid-proxy-oauth
+      - osac-grid-entry
+    verbs:
+      - get
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+subjects:
+  - kind: ServiceAccount
+    name: osac-hub-federation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: osac-hub-federation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+rules:
+  # Routes read cluster-scoped: the Keycloak route (lab mode issuer) and
+  # the provider console route (the emitted grid entry's hubURL) live in
+  # different namespaces than the Job. Overriding OSAC_CONSOLE_ROUTE
+  # requires widening the resourceNames here to match.
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    resourceNames:
+      - keycloak
+      - ai-grid-provider-console
+    verbs:
+      - get
+  # The cluster's apps domain: the emitted grid entry's oauthURL.
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - ingresses
+    resourceNames:
+      - cluster
+    verbs:
+      - get
+  # Grids emission: the OSAC UI proxy's OAuthClient. create cannot be
+  # narrowed by resourceNames, so it gets its own rule; an overlay that
+  # overrides OSAC_PROXY_CLIENT must widen the narrowed rule to match.
+  - apiGroups:
+      - oauth.openshift.io
+    resources:
+      - oauthclients
+    verbs:
+      - create
+  - apiGroups:
+      - oauth.openshift.io
+    resources:
+      - oauthclients
+    resourceNames:
+      - ai-grid-proxy
+    verbs:
+      - get
+      - patch
+  # The Keycloak route's certificate chains to the cluster router's CA,
+  # published as openshift-config-managed/router-ca: the CA the hub's IdP
+  # must trust. Public CA material, readable cluster-wide by design.
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    resourceNames:
+      - router-ca
+    verbs:
+      - get
+  # The IdP's trust material in openshift-config: the OAuth server reads
+  # secrets and config maps only there.
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - osac-federation
+    verbs:
+      - create
+      - get
+      - update
+      - patch
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    resourceNames:
+      - osac-federation-ca
+    verbs:
+      - create
+      - get
+      - update
+      - patch
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - oauths
+    resourceNames:
+      - cluster
+    verbs:
+      - get
+      - patch
+  # The admin ClusterRole the binding references (created by the provider
+  # console). Overriding OSAC_ADMIN_ROLE requires widening this to match.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    resourceNames:
+      - ai-grid-provider-admin
+    verbs:
+      - get
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+    resourceNames:
+      - ai-grid-osac-provider-admin
+    verbs:
+      - create
+      - get
+      - update
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+subjects:
+  - kind: ServiceAccount
+    name: osac-hub-federation
+    namespace: maas-db
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: osac-hub-federation
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: osac-hub-federation
+  labels:
+    app.kubernetes.io/name: osac-hub-federation
+    app.kubernetes.io/part-of: keycloak
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: osac-hub-federation
+    spec:
+      restartPolicy: Never
+      serviceAccountName: osac-hub-federation
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: federate
+          image: registry.redhat.io/openshift4/ose-cli@sha256:75bd612f3d2b4dbddcbd7a48e12b5cb4d36e4a2683e7f48209e40596e0fbfc30
+          imagePullPolicy: IfNotPresent
+          # Overlay-patchable inputs; the defaults are the lab stand-in's
+          # values. Production mode sets OSAC_ISSUER and, for the grids
+          # emission, GRID_ID + OSAC_PROXY_REDIRECTS (space-separated exact
+          # callback URIs, https://<osac-ui-host>/api/grids/<grid-id>/callback).
+          env:
+            - name: OSAC_ISSUER
+              value: ""
+            - name: OSAC_IDP_NAME
+              value: osac
+            - name: OSAC_REALM_CLIENT
+              value: openshift-oauth-osac
+            - name: OSAC_ADMIN_GROUP
+              value: ai-grid-provider-admins
+            - name: OSAC_ADMIN_ROLE
+              value: ai-grid-provider-admin
+            - name: OSAC_ADMIN_BINDING
+              value: ai-grid-osac-provider-admin
+            - name: OSAC_PROXY_CLIENT
+              value: ai-grid-proxy
+            - name: OSAC_CONSOLE_ROUTE
+              value: ai-grid-provider-console
+            - name: OSAC_CONSOLE_NAMESPACE
+              value: ai-grid
+            - name: GRID_ID
+              value: ""
+            - name: OSAC_PROXY_REDIRECTS
+              value: ""
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -Eeuo pipefail
+
+              die() { echo "ERROR: $*" >&2; exit 1; }
+              log() { echo "osac-hub-federation: $*"; }
+              auth_condition() {
+                oc get clusteroperator authentication \
+                  -o jsonpath="{.status.conditions[?(@.type==\"$1\")].status}"
+              }
+
+              idp="${OSAC_IDP_NAME:-osac}"
+              client="${OSAC_REALM_CLIENT:-openshift-oauth-osac}"
+              group="${OSAC_ADMIN_GROUP:-ai-grid-provider-admins}"
+              admin_role="${OSAC_ADMIN_ROLE:-ai-grid-provider-admin}"
+              binding="${OSAC_ADMIN_BINDING:-ai-grid-osac-provider-admin}"
+              proxy_client="${OSAC_PROXY_CLIENT:-ai-grid-proxy}"
+              console_route="${OSAC_CONSOLE_ROUTE:-ai-grid-provider-console}"
+              console_ns="${OSAC_CONSOLE_NAMESPACE:-ai-grid}"
+              proxy_secret_name="${proxy_client}-oauth"
+              # The Job's own namespace: where the Role above applies and the
+              # grid entry lands. Overridable for offline tests only; in the
+              # pod the serviceaccount file is the truth.
+              ns="${JOB_NAMESPACE:-$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)}"
+
+              # Scratch files for the CA and the oauth patch; removed on
+              # any exit, die included.
+              ca_file="" oauth_file="" patch_file=""
+              trap 'rm -f "$ca_file" "$oauth_file" "$patch_file"' EXIT
+
+              prod=0
+              [[ -n "${OSAC_ISSUER:-}" ]] && prod=1
+
+              if [[ "$prod" == 0 ]]; then
+                # The issuer is this cluster's Keycloak route plus the osac
+                # realm: the same host the browser's osac-ui session cookie
+                # lives on, which is what makes the hub's OAuth exchange
+                # silent.
+                route_host="$(oc get route keycloak -n "$ns" -o jsonpath='{.status.ingress[0].host}')"
+                [[ -n "$route_host" ]] || die "route keycloak has no ingress host"
+                issuer="https://${route_host}/realms/osac"
+                log "issuer ${issuer} (lab mode)"
+
+                # The IdP's client secret, handed from the generated
+                # keycloak-secrets to where the OAuth server reads it. The
+                # value reaches python through the environment, never argv.
+                hub_secret="$(oc -n "$ns" get secret keycloak-secrets \
+                  -o jsonpath='{.data.OSAC_HUB_OAUTH_SECRET}' | base64 -d)"
+                [[ -n "$hub_secret" ]] \
+                  || die "keycloak-secrets has no OSAC_HUB_OAUTH_SECRET key"
+                HUB_SECRET="$hub_secret" python3 - <<'PYEOF' | oc apply -f - >/dev/null
+              import json, os, sys
+              json.dump({
+                  "apiVersion": "v1", "kind": "Secret",
+                  "metadata": {"name": "osac-federation",
+                               "namespace": "openshift-config"},
+                  "type": "Opaque",
+                  "stringData": {"clientSecret": os.environ["HUB_SECRET"]},
+              }, sys.stdout)
+              PYEOF
+                unset hub_secret
+
+                # The router's CA, which signs the route's certificate: the
+                # CA the IdP entry will reference as a ConfigMap in
+                # openshift-config (openID.ca reads a ConfigMap, not a
+                # Secret).
+                oc -n openshift-config-managed get configmap router-ca -o jsonpath='{.data.ca\.crt}' \
+                  | oc -n openshift-config create configmap osac-federation-ca \
+                      --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml \
+                  | oc apply -f - >/dev/null
+              else
+                # Production mode: the realm is the OSAC installer's
+                # Keycloak, on another cluster. The client secret and CA are
+                # consumed, not minted: fail here with the runbook section,
+                # not later as an authentication-operator traceback.
+                issuer="${OSAC_ISSUER}"
+                log "issuer ${issuer} (production mode)"
+                [[ -n "$(oc -n openshift-config get secret osac-federation -o jsonpath='{.data.clientSecret}')" ]] \
+                  || die "secret osac-federation in openshift-config missing or has no clientSecret key: hand it off first (docs/osac-hub-federation/README.md, Production mode)"
+                [[ -n "$(oc -n openshift-config get configmap osac-federation-ca -o jsonpath='{.data.ca\.crt}')" ]] \
+                  || die "configmap osac-federation-ca in openshift-config missing or has no ca.crt key: hand it off first (docs/osac-hub-federation/README.md, Production mode)"
+              fi
+
+              # Discovery preflight with the CA above: fail the sync here,
+              # not at the login page, if the realm is down or the CA wrong.
+              ca_file="$(mktemp)"
+              oc -n openshift-config get configmap osac-federation-ca \
+                -o jsonpath='{.data.ca\.crt}' > "$ca_file"
+              python3 - "$issuer" "$ca_file" <<'PYEOF' || die "realm discovery failed for ${issuer} (realm down or CA mismatch)"
+              import json, ssl, sys, urllib.request
+              issuer, ca_file = sys.argv[1], sys.argv[2]
+              context = ssl.create_default_context(cafile=ca_file)
+              with urllib.request.urlopen(f"{issuer}/.well-known/openid-configuration",
+                                          context=context, timeout=30) as response:
+                  json.load(response)
+              PYEOF
+
+              # One IdP entry named osac: keep every other provider, add
+              # or replace only this one. A full-list patch would drop
+              # providers we know nothing about.
+              oauth_file="$(mktemp)"
+              patch_file="$(mktemp)"
+              oc get oauth cluster -o json > "$oauth_file"
+              OSAC_ISSUER="$issuer" OSAC_IDP_NAME="$idp" OSAC_REALM_CLIENT="$client" \
+                python3 - "$oauth_file" > "$patch_file" <<'PYEOF'
+              import json, os, sys
+              idp = {
+                  "name": os.environ["OSAC_IDP_NAME"], "mappingMethod": "claim",
+                  "type": "OpenID",
+                  "openID": {
+                      "issuer": os.environ["OSAC_ISSUER"],
+                      "clientID": os.environ["OSAC_REALM_CLIENT"],
+                      "clientSecret": {"name": "osac-federation"},
+                      "ca": {"name": "osac-federation-ca"},
+                      "claims": {"preferredUsername": ["preferred_username"],
+                                 "name": ["name"], "email": ["email"],
+                                 "groups": ["groups"]},
+                  },
+              }
+              with open(sys.argv[1]) as stream:
+                  oauth = json.load(stream)
+              providers = [p for p in oauth.get("spec", {}).get("identityProviders", [])
+                           if p.get("name") != idp["name"]]
+              providers.append(idp)
+              json.dump({"spec": {"identityProviders": providers}}, sys.stdout)
+              PYEOF
+              oc patch oauth cluster --type merge --patch-file "$patch_file" >/dev/null
+              log "identity provider ${idp} -> ${issuer}"
+
+              # The authentication operator rolls the oauth-openshift
+              # pods; wait until it has observed the patch
+              # (Progressing=True at least once) and settled again. A
+              # no-op rerun that never reports Progressing is legitimate,
+              # so it is warned about, not fatal.
+              seen_progressing=false
+              for _ in $(seq 1 90); do
+                prog="$(auth_condition Progressing)"
+                [[ "$prog" == True ]] && seen_progressing=true
+                if [[ "$seen_progressing" == true && "$prog" == False \
+                    && "$(auth_condition Available)" == True ]]; then
+                  break
+                fi
+                sleep 10
+              done
+              [[ "$seen_progressing" == true ]] \
+                || log "warning: authentication never reported Progressing (no-op rerun?)"
+              [[ "$(auth_condition Available)" == True ]] \
+                || die "clusteroperator authentication not Available after adding IdP ${idp}"
+
+              # The group the IdP's groups claim syncs at login gets
+              # provider-admin: the ClusterRole the provider console
+              # creates, bound to the OpenShift Group the first member
+              # login creates.
+              oc get clusterrole "$admin_role" >/dev/null 2>&1 \
+                || die "ClusterRole ${admin_role} missing: deploy the provider console first"
+              OSAC_ADMIN_GROUP="$group" OSAC_ADMIN_BINDING="$binding" OSAC_ADMIN_ROLE="$admin_role" \
+                python3 - <<'PYEOF' | oc apply -f - >/dev/null
+              import json, os, sys
+              json.dump({
+                  "apiVersion": "rbac.authorization.k8s.io/v1",
+                  "kind": "ClusterRoleBinding",
+                  "metadata": {"name": os.environ["OSAC_ADMIN_BINDING"]},
+                  "roleRef": {"apiGroup": "rbac.authorization.k8s.io",
+                              "kind": "ClusterRole",
+                              "name": os.environ["OSAC_ADMIN_ROLE"]},
+                  "subjects": [{"apiGroup": "rbac.authorization.k8s.io",
+                                "kind": "Group",
+                                "name": os.environ["OSAC_ADMIN_GROUP"]}],
+              }, sys.stdout)
+              PYEOF
+              log "identity provider ${idp} federated (group ${group} -> ${admin_role})"
+
+              # The grids hand-off (OSAC-8563): the OSAC UI proxy's
+              # OAuthClient plus the grids.json entry the OSAC side
+              # consumes (osac-ui chart value ui.grids). Off unless GRID_ID
+              # and OSAC_PROXY_REDIRECTS are both set; OSAC_PROXY_REDIRECTS
+              # is a space-separated list of exact callback URIs
+              # (https://<osac-ui-host>/api/grids/<grid-id>/callback).
+              if [[ -n "${GRID_ID:-}" || -n "${OSAC_PROXY_REDIRECTS:-}" ]]; then
+                [[ -n "${GRID_ID:-}" && -n "${OSAC_PROXY_REDIRECTS:-}" ]] \
+                  || die "GRID_ID and OSAC_PROXY_REDIRECTS must be set together"
+                [[ "$GRID_ID" =~ ^[a-zA-Z0-9._-]+$ ]] \
+                  || die "GRID_ID must be URL-safe (letters, digits, dot, dash, underscore): the OSAC proxy rejects anything else"
+
+                # hubURL: this hub's provider console route. oauthURL: this
+                # hub's OAuth server, derived from the cluster's apps domain.
+                console_host="$(oc -n "$console_ns" get route "$console_route" \
+                  -o jsonpath='{.status.ingress[0].host}' 2>/dev/null || true)"
+                [[ -n "$console_host" ]] \
+                  || die "route ${console_route} in ${console_ns} missing: deploy the provider console first"
+                domain="$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')"
+                [[ -n "$domain" ]] || die "ingresses.config cluster domain missing: not an OpenShift hub?"
+
+                # The proxy client's secret is kept across reruns, like the
+                # console's OAuthClient secret: an existing value is reused,
+                # a missing one minted.
+                ps="$(oc -n "$ns" get secret "$proxy_secret_name" \
+                  -o jsonpath='{.data.clientSecret}' 2>/dev/null | base64 -d || true)"
+                [[ -n "$ps" ]] || ps="$(openssl rand -hex 32)"
+
+                # The OAuthClient the proxy's grid package exchanges codes
+                # against (PKCE S256, grantMethod auto so the exchange needs
+                # no consent hop). The secret reaches python through the
+                # environment, never argv.
+                PROXY_SECRET="$ps" OSAC_PROXY_CLIENT="$proxy_client" \
+                  OSAC_PROXY_REDIRECTS="$OSAC_PROXY_REDIRECTS" python3 - <<'PYEOF' | oc apply -f - >/dev/null
+              import json, os, sys
+              json.dump({
+                  "apiVersion": "oauth.openshift.io/v1",
+                  "kind": "OAuthClient",
+                  "metadata": {"name": os.environ["OSAC_PROXY_CLIENT"]},
+                  "grantMethod": "auto",
+                  "redirectURIs": os.environ["OSAC_PROXY_REDIRECTS"].split(),
+                  "secret": os.environ["PROXY_SECRET"],
+              }, sys.stdout)
+              PYEOF
+
+                # The grids.json entry (single-entry document, the same
+                # shape ui.grids.existingSecret expects) in a Secret the
+                # OSAC operator retrieves per the README. It carries the
+                # clientSecret: a credential, never a log line.
+                PROXY_SECRET="$ps" OSAC_PROXY_CLIENT="$proxy_client" GRID_ID="$GRID_ID" \
+                  OSAC_CONSOLE_HOST="$console_host" OSAC_DOMAIN="$domain" OSAC_IDP_NAME="$idp" \
+                  python3 - <<'PYEOF' | oc apply -n "$ns" -f - >/dev/null
+              import json, os, sys
+              entry = {
+                  "id": os.environ["GRID_ID"],
+                  "hubURL": f"https://{os.environ['OSAC_CONSOLE_HOST']}",
+                  "oauthURL": f"https://oauth-openshift.{os.environ['OSAC_DOMAIN']}",
+                  "clientID": os.environ["OSAC_PROXY_CLIENT"],
+                  "clientSecret": os.environ["PROXY_SECRET"],
+                  "idp": os.environ["OSAC_IDP_NAME"],
+              }
+              json.dump({
+                  "apiVersion": "v1", "kind": "Secret",
+                  "metadata": {"name": "osac-grid-entry"},
+                  "type": "Opaque",
+                  "stringData": {"grids.json": json.dumps({"grids": [entry]})},
+              }, sys.stdout)
+              PYEOF
+                # Keep the proxy client's secret for the next rerun.
+                PROXY_SECRET="$ps" PROXY_SECRET_NAME="$proxy_secret_name" \
+                  python3 - <<'PYEOF' | oc apply -n "$ns" -f - >/dev/null
+              import json, os, sys
+              json.dump({
+                  "apiVersion": "v1", "kind": "Secret",
+                  "metadata": {"name": os.environ["PROXY_SECRET_NAME"]},
+                  "type": "Opaque",
+                  "stringData": {"clientSecret": os.environ["PROXY_SECRET"]},
+              }, sys.stdout)
+              PYEOF
+                unset ps
+                log "grid ${GRID_ID} emitted: secret osac-grid-entry (key grids.json) for ui.grids"
+              fi

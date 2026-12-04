@@ -21,5 +21,12 @@ glob = next(p for p in strategy["placements"]
 assert {"group": "addon.open-cluster-management.io", "resource": "addondeploymentconfigs",
         "namespace": "open-cluster-management-observability",
         "name": "multicluster-observability-addon"} in glob["configs"], glob["configs"]
+
+retry = next(pt["objectDefinition"]["spec"] for pt in policy["spec"]["policy-templates"]
+             if pt["objectDefinition"]["metadata"]["name"] == "rhoai-coo-bundle-unpack-retry")
+template, = retry["object-templates"]
+metadata = template["objectDefinition"]["metadata"]
+assert "name" not in metadata, "a name bypasses the selector and lets the policy create the group"
+assert metadata["annotations"]["operatorframework.io/bundle-unpack-min-retry-interval"] == "10m"
 PY
-echo "metrics-addon-policy tests: 1 ok, 0 failed"
+echo "metrics-addon-policy tests: 2 ok, 0 failed"

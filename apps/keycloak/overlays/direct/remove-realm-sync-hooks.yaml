@@ -11,3 +11,9 @@ kind: Job
 metadata:
   name: keycloak-saas-realm-sync
 $patch: delete
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: osac-hub-federation
+$patch: delete

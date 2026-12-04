@@ -16,9 +16,14 @@ req=$(read_mem requests); lim=$(read_mem limits)
 cat > "$T/bin/oc" <<'END_STUB'
 #!/usr/bin/env bash
 # Logs each call; answers the Argo CD phase wait; STUB_PATCH_RC fails the controller patch;
-# STUB_STS_LIMIT is the controller StatefulSet's memory limit; STUB_ROLLOUT_RC fails its rollout status.
+# STUB_STS_LIMIT is the controller StatefulSet's memory limit; STUB_ROLLOUT_RC fails its rollout status;
+# STUB_OGS lists OperatorGroups in cert-manager-operator (name|instance-label|tracking-id lines);
+# STUB_CRD is what the cert-manager Certificate CRD read prints.
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$*" in
+  *"get operatorgroups.operators.coreos.com"*) printf '%b' "${STUB_OGS:-}" ;;
+  *"get customresourcedefinitions"*) printf '%s' "${STUB_CRD:-}" ;;
+  *"get deployments"*) printf '%s' "${STUB_READY:-}" ;;
   *"get argocd openshift-gitops"*) printf Available ;;
   *"get statefulset openshift-gitops-application-controller"*) printf '%s' "${STUB_STS_LIMIT:-}" ;;
   *"rollout status statefulset/openshift-gitops-application-controller"*) exit "${STUB_ROLLOUT_RC:-0}" ;;
@@ -34,11 +39,12 @@ exit 0
 END_STUB
 chmod 700 "$T/bin/oc"; fails=0; total=0
 
-# setup <dir> <argocd.yaml source>: a copy of bootstrap.sh with the given gitops-config manifest and a
-# stub create-hub-secret.sh.
+# setup <dir> <argocd.yaml source>: a copy of bootstrap.sh and the dedicated-hub root with the given
+# gitops-config manifest and a stub create-hub-secret.sh.
 setup() {
-  mkdir -p "$1/apps/gitops-config/manifests" "$1/apps/rhoai-prerequisites"
+  mkdir -p "$1/apps/gitops-config/manifests" "$1/apps/rhoai-prerequisites" "$1/bootstrap/dedicated-hub"
   cp "$ROOT/bootstrap.sh" "$1/"; cp "$2" "$1/apps/gitops-config/manifests/argocd.yaml"
+  cp "$ROOT/bootstrap/dedicated-hub/applicationset.yaml" "$1/bootstrap/dedicated-hub/"
   printf '#!/usr/bin/env bash\necho create-hub-secret >> "$STUB_LOG"\n' > "$1/apps/rhoai-prerequisites/create-hub-secret.sh"
 }
 run() { # dir log [ENV=VAL ...]
@@ -81,6 +87,35 @@ run "$T/hub" "$T/hub.log" BOOTSTRAP_PROFILE=dedicated-hub && rc=0 || rc=$?
 check "dedicated-hub: bootstrap succeeds" [ "$rc" -eq 0 ]
 check "dedicated-hub: Available, then patch, then rollout wait, then root" ordered "$T/hub.log" bootstrap/dedicated-hub/applicationset.yaml
 check "dedicated-hub: patch carries argocd.yaml's values" payload_ok "$T/hub.log"
+
+setup "$T/certmgr" "$manifest"
+run "$T/certmgr" "$T/certmgr.log" BOOTSTRAP_PROFILE=dedicated-hub STUB_OGS='cert-manager-operator-og||\n' && rc=0 || rc=$?
+check "dedicated-hub on a hub with cert-manager: bootstrap fails" [ "$rc" -ne 0 ]
+check "dedicated-hub on a hub with cert-manager: only reads, no apply or patch" \
+  bash -c "! grep -qvE '^get ' '$T/certmgr.log'"
+
+# A fork that keeps the hub's own cert-manager drops apps/cert-manager from the dedicated-hub root.
+drop_cert_manager() { sed -i.bak '/path: apps\/cert-manager\/application.yaml/d' "$1/bootstrap/dedicated-hub/applicationset.yaml"; }
+CRD=customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io
+setup "$T/platform" "$manifest"; drop_cert_manager "$T/platform"
+run "$T/platform" "$T/platform.log" BOOTSTRAP_PROFILE=dedicated-hub STUB_CRD="$CRD" STUB_READY=1 STUB_OGS='cert-manager-operator-og||\n' && rc=0 || rc=$?
+check "dedicated-hub without apps/cert-manager, hub has cert-manager: bootstrap succeeds" [ "$rc" -eq 0 ]
+check "dedicated-hub without apps/cert-manager: root applied" ordered "$T/platform.log" bootstrap/dedicated-hub/applicationset.yaml
+setup "$T/platform2" "$manifest"; drop_cert_manager "$T/platform2"
+run "$T/platform2" "$T/platform2.log" BOOTSTRAP_PROFILE=dedicated-hub STUB_CRD="$CRD" STUB_READY=1 \
+  STUB_OGS='cert-manager-operator-og||\nopenshift-cert-manager-operator|cert-manager|\n' && rc=0 || rc=$?
+check "dedicated-hub without apps/cert-manager, two OperatorGroups: bootstrap fails" [ "$rc" -ne 0 ]
+check "dedicated-hub without apps/cert-manager, two OperatorGroups: only reads" bash -c "! grep -qvE '^get ' '$T/platform2.log'"
+
+# Mode detection fails safe: an entry the strict form misses still counts as installing cert-manager.
+setup "$T/spaced" "$manifest"
+sed -i.bak 's|- path: apps/cert-manager/application.yaml|-  path: "apps/cert-manager/application.yaml"  # kept|' "$T/spaced/bootstrap/dedicated-hub/applicationset.yaml"
+run "$T/spaced" "$T/spaced.log" BOOTSTRAP_PROFILE=dedicated-hub STUB_OGS='cert-manager-operator-og||\n' && rc=0 || rc=$?
+check "dedicated-hub, reformatted cert-manager entry, foreign cert-manager: refused, only reads" \
+  bash -c "[ $rc -ne 0 ] && ! grep -qvE '^get ' '$T/spaced.log'"
+setup "$T/noroot" "$manifest"; rm "$T/noroot/bootstrap/dedicated-hub/applicationset.yaml"
+run "$T/noroot" "$T/noroot.log" BOOTSTRAP_PROFILE=dedicated-hub && rc=0 || rc=$?
+check "dedicated-hub, root file missing: refused before any oc call" bash -c "[ $rc -ne 0 ] && [ ! -s '$T/noroot.log' ]"
 
 printf 'apiVersion: argoproj.io/v1beta1\nkind: ArgoCD\nmetadata:\n  name: openshift-gitops\nspec: {}\n' > "$T/empty.yaml"
 setup "$T/empty" "$T/empty.yaml"

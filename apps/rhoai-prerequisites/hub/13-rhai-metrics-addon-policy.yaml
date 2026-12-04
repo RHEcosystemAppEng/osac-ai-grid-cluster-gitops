@@ -73,6 +73,31 @@ spec:
                             resource: addondeploymentconfigs
                             namespace: open-cluster-management-observability
                             name: multicluster-observability-addon
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: rhoai-coo-bundle-unpack-retry
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: None
+          object-templates:
+            # The ACM add-on creates this OperatorGroup. With no name in the
+            # definition, the policy waits for an existing match before adding
+            # the retry interval that lets OLM retry a failed bundle unpack.
+            - complianceType: musthave
+              objectSelector:
+                matchLabels:
+                  app: coo
+                  release: multicluster-observability-addon
+              objectDefinition:
+                apiVersion: operators.coreos.com/v1
+                kind: OperatorGroup
+                metadata:
+                  namespace: openshift-cluster-observability-operator
+                  annotations:
+                    operatorframework.io/bundle-unpack-min-retry-interval: 10m
 ---
 apiVersion: policy.open-cluster-management.io/v1
 kind: PlacementBinding

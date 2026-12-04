@@ -161,14 +161,17 @@ spec:
                   oidc:
                     accessTokenPurpose: access
                     accessTokenPurposeClaim: token_use
-                    clientId: tenant-demo
-                    audience: tenant-demo
+                    clientId: maas-osac
+                    audience: maas-api
                     clientSecretRef:
                       name: tenant-demo-oidc-client
                       key: clientSecret
                     # Keycloak on the cluster labelled ai-grid/external-services, at the default Route
-                    # host under its apps domain, else Keycloak on the hub.
-                    issuerUrl: '{{hub $homes := (lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "" "ai-grid/external-services=true").items hub}}{{hub if $homes hub}}{{hub range (index $homes 0).status.clusterClaims hub}}{{hub if eq .name "consoleurl.cluster.open-cluster-management.io" hub}}{{hub printf "https://keycloak-maas-db.%s/realms/saas" (splitn "." 2 (replace "https://" "" .value))._1 hub}}{{hub end hub}}{{hub end hub}}{{hub else hub}}{{hub printf "https://%s/realms/saas" (index (lookup "route.openshift.io/v1" "Route" "maas-db" "keycloak").status.ingress 0).host hub}}{{hub end hub}}'
+                    # host under its apps domain, else Keycloak on the hub. The osac realm is the
+                    # single-login realm: its maas-osac client carries the same generated client
+                    # secret as KEYCLOAK_CLIENT_SECRET, so the tenant OIDC client Secret below
+                    # stays valid for the consumer portal auth proxy.
+                    issuerUrl: '{{hub $homes := (lookup "cluster.open-cluster-management.io/v1" "ManagedCluster" "" "" "ai-grid/external-services=true").items hub}}{{hub if $homes hub}}{{hub range (index $homes 0).status.clusterClaims hub}}{{hub if eq .name "consoleurl.cluster.open-cluster-management.io" hub}}{{hub printf "https://keycloak-maas-db.%s/realms/osac" (splitn "." 2 (replace "https://" "" .value))._1 hub}}{{hub end hub}}{{hub end hub}}{{hub else hub}}{{hub printf "https://%s/realms/osac" (index (lookup "route.openshift.io/v1" "Route" "maas-db" "keycloak").status.ingress 0).host hub}}{{hub end hub}}'
 
     - objectDefinition:
         apiVersion: policy.open-cluster-management.io/v1

@@ -39,7 +39,7 @@ fi
 
 url=${1:?usage: $0 <repo-url> [revision] | --check}
 revision=${2:-HEAD}
-[[ $url =~ ^https?://[^[:space:]]+\.git$ ]] || { echo "error: expected an http(s) URL ending in .git, got $url" >&2; exit 1; }
+[[ $url =~ ^(https?|git)://[^[:space:]]+\.git$ ]] || { echo "error: expected an http(s)|git URL ending in .git, got $url" >&2; exit 1; }
 
 while IFS= read -r f; do
   awk -v from="repoURL: $current" -v to="repoURL: $url" -v rev="$revision" '

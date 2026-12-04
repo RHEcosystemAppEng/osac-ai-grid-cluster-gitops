@@ -11,7 +11,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: http://192.168.122.1:8088/osac-ai-grid-cluster-gitops.git
+    repoURL: git://192.168.122.1:9418/osac-ai-grid-cluster-gitops.git
     targetRevision: lab/workerbm1-dedicated-hub
     path: apps/ai-grid-spokes/manifests
   destination:

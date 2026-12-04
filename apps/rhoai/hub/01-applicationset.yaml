@@ -47,7 +47,7 @@ spec:
     spec:
       project: default
       sources:
-        - repoURL: http://192.168.122.1:8088/osac-ai-grid-cluster-gitops.git
+        - repoURL: git://192.168.122.1:9418/osac-ai-grid-cluster-gitops.git
           targetRevision: lab/workerbm1-dedicated-hub
           ref: values
         # Immutable OCI snapshot from the 3.6.0 dev channel.
@@ -148,7 +148,7 @@ spec:
                         cidr: {{ printf "invalid ai-grid/machine-network label %s" . | quote }}
                         {{- end }}
                     {{- end }}
-        - repoURL: http://192.168.122.1:8088/osac-ai-grid-cluster-gitops.git
+        - repoURL: git://192.168.122.1:9418/osac-ai-grid-cluster-gitops.git
           targetRevision: lab/workerbm1-dedicated-hub
           path: apps/rhoai/gateway-hostname
           helm:
@@ -167,7 +167,7 @@ spec:
               - name: role
                 value: '{{ index .metadata.labels "ai-grid/role" }}'
                 forceString: true
-        - repoURL: http://192.168.122.1:8088/osac-ai-grid-cluster-gitops.git
+        - repoURL: git://192.168.122.1:9418/osac-ai-grid-cluster-gitops.git
           targetRevision: lab/workerbm1-dedicated-hub
           path: apps/rhoai/catalog
           helm:

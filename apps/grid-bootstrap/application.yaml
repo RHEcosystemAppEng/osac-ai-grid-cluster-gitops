@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   sources:
-    - repoURL: http://192.168.122.1:8088/osac-ai-grid-cluster-gitops.git
+    - repoURL: git://192.168.122.1:9418/osac-ai-grid-cluster-gitops.git
       targetRevision: lab/workerbm1-dedicated-hub
       ref: values
     - repoURL: https://github.com/opendatahub-io/odh-gitops.git
@@ -16,7 +16,7 @@ spec:
         releaseName: grid-bootstrap
         valueFiles:
           - $values/apps/grid-bootstrap/values.yaml
-    - repoURL: http://192.168.122.1:8088/osac-ai-grid-cluster-gitops.git
+    - repoURL: git://192.168.122.1:9418/osac-ai-grid-cluster-gitops.git
       targetRevision: lab/workerbm1-dedicated-hub
       path: apps/grid-bootstrap/policies
   destination:

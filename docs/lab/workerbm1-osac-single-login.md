@@ -73,8 +73,10 @@ Live artifacts (secrets stay out of git):
    `maas-db-rw-external`; any spoke `maas-read-r` endpoints experiments;
    smoke users `smoke-maas` / `smoke-saas`; revert tenant-demo directAccessGrants
    if left enabled.
-3. Optional: browser E2E silent hub login / Perses once OSAC UI exists (or after
-   kube-auth session on standalone console).
+3. **Perses / Monitoring (partially unblocked):** COO + `UIPlugin/monitoring` +
+   Perses dashboards are live — see `docs/lab/workerbm1-monitoring-perses.md`.
+   Browser E2E of console Monitoring via hub OAuth is now testable. Full ACM MCO
+   + Loki usage-logs still need ODF (duplicate OperatorGroup with LVMS).
 4. Upstream: merge #359 / #209 only when asked; keep lab branch ahead with pins.
 
 ## Related tickets

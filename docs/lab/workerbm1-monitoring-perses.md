@@ -49,3 +49,18 @@ oc apply -f charts/ai-grid-o11y/dashboards/
   or move LVMS). Until then leave COO installed by this lab path.
 - If MCO later installs its own COO OperatorGroup, remove this lab Subscription
   first to avoid `TooManyOperatorGroups`.
+
+## Cross-cluster URL (OSAC UI / remote BFF)
+
+Perses on this hub is exposed by Route (lab):
+
+- **URL:** `https://perses-openshift-cluster-observability-operator.apps.sno-01.workerbm1.example.com`
+- **Project:** `redhat-ods-monitoring`
+
+Put those on the **remote** provider-console Helm release (OSAC sno-01 BFF), not
+the in-cluster `.svc` address. Unauthenticated `GET /api/v1/projects` → **401**
+means the Route is up.
+
+```bash
+./docs/lab/manifests/apply-perses-route.sh
+```

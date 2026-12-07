@@ -57,10 +57,10 @@
       "bearerOnly": false,
       "redirectUris": [
         "http://127.0.0.1:9876/callback",
-        "https://maas.apps.sno-02.maas-lab.example.com/oauth2/callback"
+        "https://maas.apps.sno-02.workerbm1.example.com/oauth2/callback"
       ],
       "webOrigins": [
-        "https://maas.apps.sno-02.maas-lab.example.com"
+        "https://maas.apps.sno-02.workerbm1.example.com"
       ],
       "defaultClientScopes": [
         "web-origins",
@@ -146,24 +146,11 @@
       "serviceAccountsEnabled": false,
       "bearerOnly": false,
       "redirectUris": [
-        "https://oauth-openshift.apps.sno-01.maas-lab.example.com/oauth2callback/osac"
+        "https://oauth-openshift.apps.sno-01.workerbm1.example.com/oauth2callback/osac",
+        "https://oauth-openshift.apps.sno-01.workerbm1.example.com:8443/oauth2callback/osac"
       ],
       "webOrigins": [
         "+"
-      ],
-      "protocolMappers": [
-        {
-          "name": "groups",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-group-membership-mapper",
-          "config": {
-            "claim.name": "groups",
-            "full.path": "false",
-            "id.token.claim": "true",
-            "access.token.claim": "false",
-            "userinfo.token.claim": "true"
-          }
-        }
       ],
       "defaultClientScopes": [
         "web-origins",
@@ -218,11 +205,6 @@
       ],
       "fullScopeAllowed": true,
       "frontchannelLogout": false
-    }
-  ],
-  "groups": [
-    {
-      "name": "ai-grid-provider-admins"
     }
   ],
   "identityProviders": [

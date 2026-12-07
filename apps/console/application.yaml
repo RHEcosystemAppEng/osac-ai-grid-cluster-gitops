@@ -42,6 +42,22 @@ spec:
             perses:
               url: https://perses.openshift-cluster-observability-operator.svc:8080
               project: redhat-ods-monitoring
+            # Lab: RHAI vllm-cpu pulls via registry.stage and auth fails here.
+            # Force the Deploy wizard's CPU choice onto the public vLLM CPU image.
+            models:
+              hardware:
+                - id: nvidia-gpu
+                  label: NVIDIA GPU
+                  description: For clusters with NVIDIA GPUs.
+                  accelerator: nvidia.com/gpu
+                  defaults: { accelerators: 1, cpu: "2", memory: 16Gi }
+                - id: cpu
+                  label: CPU only
+                  description: For x86_64 clusters without GPUs (lab public image).
+                  image: docker.io/vllm/vllm-openai-cpu:latest-x86_64
+                  imageName: vLLM CPU public (lab override)
+                  env: { VLLM_CPU_KVCACHE_SPACE: "1" }
+                  defaults: { cpu: "1", memory: 8Gi }
           backend:
             # Add to AI Grid and Remove patch ManagedCluster labels. The chart's
             # ValidatingAdmissionPolicy limits the backend to the ai-grid/* and

@@ -44,8 +44,14 @@ if [[ -n $prod ]]; then
     curl -fsS -o /dev/null "$issuer/.well-known/openid-configuration" || die "realm at $issuer discovery not answering"
   fi
 else
-  hoc get secret ai-grid-tenant-idps -n $ns >/dev/null 2>&1 || die "deploy hub Keycloak first (apps/keycloak)"
-  kchost=$(hoc get route maas-keycloak -n $ns -o jsonpath='{.spec.host}')
+  # Labs: KEYCLOAK_ROUTE defaults to maas-keycloak (RHBK). Deployment Keycloak
+  # labs (workerbm1) use route name "keycloak" in maas-db — set KEYCLOAK_ROUTE.
+  kc_route=${KEYCLOAK_ROUTE:-maas-keycloak}
+  hoc get secret ai-grid-tenant-idps -n $ns >/dev/null 2>&1 \
+    || hoc get route "$kc_route" -n $ns >/dev/null 2>&1 \
+    || die "deploy hub Keycloak first (apps/keycloak); set KEYCLOAK_NS / KEYCLOAK_ROUTE if the route is not $kc_route"
+  kchost=$(hoc get route "$kc_route" -n $ns -o jsonpath='{.spec.host}')
+  [[ -n $kchost ]] || die "route $kc_route missing in $ns (set KEYCLOAK_ROUTE)"
   oauthhost=$(hoc get route oauth-openshift -n openshift-authentication -o jsonpath='{.spec.host}')
   [[ -n $oauthhost ]] || die "route oauth-openshift missing: not an OpenShift hub?"
   callback="https://$oauthhost/oauth2callback/$idp"
@@ -67,8 +73,20 @@ fi
 if [[ -z $prod ]]; then
   # A provider-admin test user in the realm (the OSAC stand-in user; production users come from the
   # OSAC Keycloak). Password in Secret ai-grid-test-users, as bootstrap/35-keycloak.sh keeps them.
-  au=$(hoc get secret maas-keycloak-initial-admin -n $ns -o jsonpath='{.data.username}' | base64 -d)
-  ap=$(hoc get secret maas-keycloak-initial-admin -n $ns -o jsonpath='{.data.password}' | base64 -d)
+  # RHBK: maas-keycloak-initial-admin. Deployment Keycloak labs: keycloak-secrets
+  # with KC_BOOTSTRAP_ADMIN_USERNAME / KC_BOOTSTRAP_ADMIN_PASSWORD (override via
+  # KEYCLOAK_ADMIN_SECRET / KEYCLOAK_ADMIN_USER_KEY / KEYCLOAK_ADMIN_PASS_KEY).
+  admin_secret=${KEYCLOAK_ADMIN_SECRET:-maas-keycloak-initial-admin}
+  admin_user_key=${KEYCLOAK_ADMIN_USER_KEY:-username}
+  admin_pass_key=${KEYCLOAK_ADMIN_PASS_KEY:-password}
+  if ! hoc get secret "$admin_secret" -n $ns >/dev/null 2>&1; then
+    admin_secret=keycloak-secrets
+    admin_user_key=KC_BOOTSTRAP_ADMIN_USERNAME
+    admin_pass_key=KC_BOOTSTRAP_ADMIN_PASSWORD
+  fi
+  au=$(hoc get secret "$admin_secret" -n $ns -o jsonpath="{.data.$admin_user_key}" | base64 -d)
+  ap=$(hoc get secret "$admin_secret" -n $ns -o jsonpath="{.data.$admin_pass_key}" | base64 -d)
+  [[ -n $au && -n $ap ]] || die "Keycloak admin secret $admin_secret missing user/pass keys in $ns"
   # Secrets reach curl through a pipe or a file descriptor, never argv (where ps shows them).
   tok=$(printf %s "$ap" | curl -fsS -d grant_type=password -d client_id=admin-cli --data-urlencode "username=$au" \
     --data-urlencode password@- "https://$kchost/realms/master/protocol/openid-connect/token" | jq -r .access_token); unset ap

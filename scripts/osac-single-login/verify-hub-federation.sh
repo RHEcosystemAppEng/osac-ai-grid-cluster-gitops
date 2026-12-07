@@ -72,8 +72,16 @@ if [[ -z ${OSAC_ISSUER:-} ]]; then
   # login would sync): a missing realm group would otherwise pass until someone signs in. Admin
   # login follows bootstrap/37's pattern — password piped, not argv.
   kh=$(hoc get route $kc_route -n $ns -o jsonpath='{.spec.host}')
-  au=$(hoc get secret maas-keycloak-initial-admin -n $ns -o jsonpath='{.data.username}' | base64 -d)
-  ap=$(hoc get secret maas-keycloak-initial-admin -n $ns -o jsonpath='{.data.password}' | base64 -d)
+  admin_secret=${KEYCLOAK_ADMIN_SECRET:-maas-keycloak-initial-admin}
+  admin_user_key=${KEYCLOAK_ADMIN_USER_KEY:-username}
+  admin_pass_key=${KEYCLOAK_ADMIN_PASS_KEY:-password}
+  if ! hoc get secret "$admin_secret" -n $ns >/dev/null 2>&1; then
+    admin_secret=keycloak-secrets
+    admin_user_key=KC_BOOTSTRAP_ADMIN_USERNAME
+    admin_pass_key=KC_BOOTSTRAP_ADMIN_PASSWORD
+  fi
+  au=$(hoc get secret "$admin_secret" -n $ns -o jsonpath="{.data.$admin_user_key}" | base64 -d)
+  ap=$(hoc get secret "$admin_secret" -n $ns -o jsonpath="{.data.$admin_pass_key}" | base64 -d)
   vtok=$(printf %s "$ap" | curl -fsS -d grant_type=password -d client_id=admin-cli --data-urlencode "username=$au" \
     --data-urlencode password@- "https://$kh/realms/master/protocol/openid-connect/token" | jq -r .access_token); unset ap
   export vtok

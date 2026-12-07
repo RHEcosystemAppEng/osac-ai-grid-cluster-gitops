@@ -11,8 +11,14 @@
 # Optional BFF_CALLBACK_URL overrides the redirect derived from the console route
 # (default https://<ai-grid-provider-console-host>/oauth/callback).
 source "$(dirname "$0")/lib.sh"
-console_host=$(hoc get route ai-grid-provider-console -n ai-grid -o jsonpath='{.spec.host}')
-[[ -n $console_host ]] || die "route ai-grid-provider-console in ai-grid missing: deploy the provider console first"
+# Lab often uses ai-grid-provider-console; stock docs use ai-grid.
+console_ns=${CONSOLE_NAMESPACE:-ai-grid}
+console_host=$(hoc get route ai-grid-provider-console -n "$console_ns" -o jsonpath='{.spec.host}' 2>/dev/null || true)
+if [[ -z $console_host && $console_ns != ai-grid-provider-console ]]; then
+  console_ns=ai-grid-provider-console
+  console_host=$(hoc get route ai-grid-provider-console -n "$console_ns" -o jsonpath='{.spec.host}' 2>/dev/null || true)
+fi
+[[ -n $console_host ]] || die "route ai-grid-provider-console missing (tried ai-grid and ai-grid-provider-console): deploy the provider console first or set CONSOLE_NAMESPACE"
 domain=$(hoc get ingresses.config cluster -o jsonpath='{.spec.domain}')
 [[ -n $domain ]] || die "ingresses.config cluster domain missing: not an OpenShift hub?"
 idp=$(hoc get configmap ai-grid-hub-info -n ai-grid-policies -o jsonpath='{.data.osacIdPName}')

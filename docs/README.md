@@ -8,3 +8,4 @@
 - [MaaS external services](external-services/README.md): what MaaS needs from services the user owns.
 
 - [OSAC single-login](osac-single-login/README.md) — hub federation + BFF OAuth + MaaS AITenant on `osac` (OSAC-8173 / OSAC-8563)
+- [Lab: workerbm1 OSAC single-login](lab/workerbm1-osac-single-login.md) — what this dedicated-hub lab applied and what is still open

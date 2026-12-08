@@ -35,6 +35,8 @@ spec:
   modelRefs:
   - name: facebook-opt-125m
     namespace: models-as-a-service
+  - name: opt-125m
+    namespace: models-as-a-service
   subjects:
     groups:
     - name: 05784039-4dde-4acd-9881-e39af882b832/ai-grid-bob

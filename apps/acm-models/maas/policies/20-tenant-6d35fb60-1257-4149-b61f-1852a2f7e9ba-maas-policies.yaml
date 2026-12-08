@@ -17,6 +17,11 @@ spec:
     tokenRateLimits:
     - limit: 1000
       window: 1m
+  - name: opt-125m
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1m
   owner:
     groups:
     - name: 6d35fb60-1257-4149-b61f-1852a2f7e9ba/ai-grid-users
@@ -34,6 +39,8 @@ metadata:
 spec:
   modelRefs:
   - name: facebook-opt-125m
+    namespace: models-as-a-service
+  - name: opt-125m
     namespace: models-as-a-service
   subjects:
     groups:

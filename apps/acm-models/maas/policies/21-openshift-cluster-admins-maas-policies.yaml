@@ -20,6 +20,11 @@ spec:
     tokenRateLimits:
     - limit: 1000
       window: 1m
+  - name: opt-125m
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1m
   owner:
     groups:
     - name: system:cluster-admins
@@ -37,6 +42,8 @@ metadata:
 spec:
   modelRefs:
   - name: facebook-opt-125m
+    namespace: models-as-a-service
+  - name: opt-125m
     namespace: models-as-a-service
   subjects:
     groups:

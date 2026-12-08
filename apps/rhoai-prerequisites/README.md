@@ -250,6 +250,14 @@ Limitadors therefore use:
 redis://limitador-redis-master.limitador-redis.svc.clusterset.local:6379
 ```
 
+On lab spokes where Submariner `ServiceExport` / MCS is not available (for
+example workerbm1), the same policy instead deploys a spoke-local
+`limitador-redis-master` Deployment/Service and points Limitador at
+`redis://limitador-redis-master.limitador-redis.svc.cluster.local:6379`, with
+raised Limitador memory (`2Gi`) so Kuadrant stays Ready and Argo can keep
+`grid-gateway`. Revert to the `clusterset.local` URL once hub Redis is
+exported again.
+
 The local Redis NetworkPolicy permits Submariner GlobalNet traffic
 (`242.0.0.0/8`). The policy intentionally excludes the hub so the
 existing local Argo Application remains the sole owner of the Redis and local

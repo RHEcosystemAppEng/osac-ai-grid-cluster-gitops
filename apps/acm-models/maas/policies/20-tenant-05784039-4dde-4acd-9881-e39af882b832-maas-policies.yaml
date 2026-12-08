@@ -20,6 +20,8 @@ spec:
   owner:
     groups:
     - name: 05784039-4dde-4acd-9881-e39af882b832/ai-grid-bob
+    # Lab: kubeadmin / OpenShift OAuth on rh-ai portal
+    - name: system:cluster-admins
   priority: 0
 ---
 apiVersion: maas.opendatahub.io/v1alpha1
@@ -40,3 +42,4 @@ spec:
   subjects:
     groups:
     - name: 05784039-4dde-4acd-9881-e39af882b832/ai-grid-bob
+    - name: system:cluster-admins

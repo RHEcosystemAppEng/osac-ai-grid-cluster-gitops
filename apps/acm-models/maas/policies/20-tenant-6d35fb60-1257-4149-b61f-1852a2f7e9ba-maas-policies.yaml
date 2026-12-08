@@ -4,12 +4,13 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "4"
     maas.opendatahub.io/retain-api-keys-on-delete: "true"
-    openshift.io/display-name: tenant-42c3e46f-2477-44d7-a85b-d3b43f6b31fa-users
-  name: tenant-42c3e46f-2477-44d7-a85b-d3b43f6b31fa-users
+    openshift.io/display-name: tenant-6d35fb60-1257-4149-b61f-1852a2f7e9ba-users
+    ai-grid.lab/org-retarget: osac-grid-tenant-1
+  name: tenant-6d35fb60-1257-4149-b61f-1852a2f7e9ba-users
   namespace: models-as-a-service
 spec:
   organization:
-    id: 42c3e46f-2477-44d7-a85b-d3b43f6b31fa
+    id: 6d35fb60-1257-4149-b61f-1852a2f7e9ba
   modelRefs:
   - name: facebook-opt-125m
     namespace: models-as-a-service
@@ -18,7 +19,7 @@ spec:
       window: 1m
   owner:
     groups:
-    - name: 42c3e46f-2477-44d7-a85b-d3b43f6b31fa/ai-grid-users
+    - name: 6d35fb60-1257-4149-b61f-1852a2f7e9ba/ai-grid-users
   priority: 0
 ---
 apiVersion: maas.opendatahub.io/v1alpha1
@@ -26,8 +27,9 @@ kind: MaaSAuthPolicy
 metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "4"
-    openshift.io/description: Auth policy created for subscription "tenant-42c3e46f-2477-44d7-a85b-d3b43f6b31fa-users"
-  name: tenant-42c3e46f-2477-44d7-a85b-d3b43f6b31fa-users
+    openshift.io/description: Auth policy for OSAC Grid Tenant 1 users
+    ai-grid.lab/org-retarget: osac-grid-tenant-1
+  name: tenant-6d35fb60-1257-4149-b61f-1852a2f7e9ba-users
   namespace: models-as-a-service
 spec:
   modelRefs:
@@ -35,5 +37,5 @@ spec:
     namespace: models-as-a-service
   subjects:
     groups:
-    - name: 42c3e46f-2477-44d7-a85b-d3b43f6b31fa/ai-grid-admins
-    - name: 42c3e46f-2477-44d7-a85b-d3b43f6b31fa/ai-grid-users
+    - name: 6d35fb60-1257-4149-b61f-1852a2f7e9ba/ai-grid-admins
+    - name: 6d35fb60-1257-4149-b61f-1852a2f7e9ba/ai-grid-users

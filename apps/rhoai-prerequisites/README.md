@@ -258,6 +258,15 @@ raised Limitador memory (`2Gi`) so Kuadrant stays Ready and Argo can keep
 `grid-gateway`. Revert to the `clusterset.local` URL once hub Redis is
 exported again.
 
+## MaaS portal hostAlias (lab)
+
+`rhoai-maas-ui-gateway-hostalias` pins
+`maas.apps.sno-02.workerbm1.example.com` to the MaaS MetalLB VIP
+(`192.168.122.220`) on the `maas-ui` Deployment. Cluster DNS for `*.apps`
+still points at the OpenShift router, so without this alias the portal BFF
+either dials the VIP without SNI or hits the wrong IP and surfaces
+**Unable to load page**.
+
 The local Redis NetworkPolicy permits Submariner GlobalNet traffic
 (`242.0.0.0/8`). The policy intentionally excludes the hub so the
 existing local Argo Application remains the sole owner of the Redis and local

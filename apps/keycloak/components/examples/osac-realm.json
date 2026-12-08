@@ -4,7 +4,7 @@
   "keycloakVersion": "26.8.0",
   "loginWithEmailAllowed": true,
   "verifyEmail": false,
-  "organizationsEnabled": false,
+  "organizationsEnabled": true,
   "bruteForceProtected": true,
   "permanentLockout": false,
   "failureFactor": 10,
@@ -128,7 +128,7 @@
             "access.token.claim": "true",
             "claim.name": "org_id",
             "jsonType.label": "String",
-            "claim.value": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa"
+            "claim.value": "6d35fb60-1257-4149-b61f-1852a2f7e9ba"
           }
         }
       ]
@@ -150,20 +150,6 @@
       ],
       "webOrigins": [
         "+"
-      ],
-      "protocolMappers": [
-        {
-          "name": "groups",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-group-membership-mapper",
-          "config": {
-            "claim.name": "groups",
-            "full.path": "false",
-            "id.token.claim": "true",
-            "access.token.claim": "false",
-            "userinfo.token.claim": "true"
-          }
-        }
       ],
       "defaultClientScopes": [
         "web-origins",
@@ -218,11 +204,6 @@
       ],
       "fullScopeAllowed": true,
       "frontchannelLogout": false
-    }
-  ],
-  "groups": [
-    {
-      "name": "ai-grid-provider-admins"
     }
   ],
   "identityProviders": [

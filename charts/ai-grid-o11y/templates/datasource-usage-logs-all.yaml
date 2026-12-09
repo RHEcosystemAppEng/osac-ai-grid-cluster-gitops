@@ -27,10 +27,16 @@ spec:
                 method: GET
               - endpointPattern: "/loki/api/v1/label/([a-zA-Z0-9_-]+)/values"
                 method: GET
+            # Bearer token for usage-logs-reader (infrastructure get). Minted by
+            # apps/ai-grid-usage-logs reader-token Job into this Secret.
             secret: usage-logs-all-secret
   client:
+    # OSAC / provider-console users authenticate to OpenShift via the osac IdP
+    # but are not bound to loki.grafana.com/infrastructure. Perses kubernetesAuth
+    # would forward their token and Loki returns 403 "access this tenant".
+    # The shared admin view uses the reader ServiceAccount secret instead.
     kubernetesAuth:
-      enable: true
+      enable: false
     tls:
       enable: true
       caCert:

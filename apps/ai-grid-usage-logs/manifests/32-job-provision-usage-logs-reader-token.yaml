@@ -129,7 +129,15 @@ spec:
                 --from-literal=endpoint="$endpoint" \
                 --dry-run=client -o yaml | oc apply -f -
 
+              # Same token for hub PersesDatasource usage-logs-all (OSAC /
+              # provider-console). kubernetesAuth is off there; Perses sends this
+              # Bearer to the local infrastructure Loki gateway.
+              oc create secret generic usage-logs-all-secret -n ${SA_NAMESPACE} \
+                --from-literal=authorization="Bearer ${token}" \
+                --dry-run=client -o yaml | oc apply -f -
+
               echo "Created or updated ${SECRET_NAMESPACE}/${SECRET_NAME} from ${SA_NAMESPACE}/${SA_NAME}."
+              echo "Created or updated ${SA_NAMESPACE}/usage-logs-all-secret for hub Perses."
               echo "Query endpoint recorded from route ${ROUTE_NAMESPACE}/${ROUTE_NAME}."
       restartPolicy: Never
   backoffLimit: 2

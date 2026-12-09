@@ -1,0 +1,450 @@
+# Lab/AI Grid bridge: Perses portal usage datasources need a Keycloak JWT via
+# the MaaS gateway (Authorino → VerifiedIdentity). Stock maas-controller points
+# those datasources at maas-api with kubernetesAuth, which has no org identity and
+# cannot query Loki correctly on a hub-backed store.
+#
+# This Policy:
+#   1. Runs maas-obs-identity-proxy (password-grant as maas-obs-user / admin-equivalent)
+#      with correct TLS SNI to the in-cluster Gateway Service
+#   2. Owns portal PersesDatasources as ai-grid-lab (not maas-controller) so the
+#      controller skips them ("skipping unowned Portal usage-log copy")
+#   3. Points those datasources at the identity proxy
+#
+# Prerequisite: Secret maas-obs-identity-oidc in redhat-ods-monitoring
+# (clientId/clientSecret/username/password for the osac realm).
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: ai-grid-maas-obs-identity
+  namespace: ai-grid-policies
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+    policies.open-cluster-management.io/standards: NIST SP 800-53
+    policies.open-cluster-management.io/categories: CM Configuration Management
+    policies.open-cluster-management.io/controls: CM-2 Baseline Configuration
+spec:
+  remediationAction: enforce
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: ai-grid-maas-obs-identity
+        spec:
+          remediationAction: enforce
+          severity: high
+          pruneObjectBehavior: None
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: ConfigMap
+                metadata:
+                  name: maas-obs-identity-proxy
+                  namespace: redhat-ods-monitoring
+                  labels:
+                    app.kubernetes.io/name: maas-obs-identity-proxy
+                    app.kubernetes.io/part-of: maas-observability-identity
+                data:
+                  proxy.py: |
+                    #!/usr/bin/env python3
+                    """Forward Perses Loki queries to MaaS gateway with a refreshed maas-osac JWT.
+
+                    Connects to the in-cluster Gateway Service but presents the Route hostname as
+                    TLS SNI + HTTP Host. Without that SNI the Gateway resets the handshake.
+                    """
+
+                    from __future__ import annotations
+
+                    import http.client
+                    import json
+                    import logging
+                    import os
+                    import socket
+                    import ssl
+                    import threading
+                    import time
+                    import urllib.parse
+                    import urllib.request
+                    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+                    LOG = logging.getLogger("maas-obs-identity-proxy")
+
+                    TOKEN_URL = os.environ["OIDC_TOKEN_URL"]
+                    CLIENT_ID = os.environ["OIDC_CLIENT_ID"]
+                    CLIENT_SECRET = os.environ["OIDC_CLIENT_SECRET"]
+                    USERNAME = os.environ["OIDC_USERNAME"]
+                    PASSWORD = os.environ["OIDC_PASSWORD"]
+                    GATEWAY_BASE = os.environ.get(
+                        "GATEWAY_BASE",
+                        "https://maas-default-gateway-maas-gateway-class.openshift-ingress.svc.cluster.local",
+                    ).rstrip("/")
+                    GATEWAY_HOST = os.environ.get(
+                        "GATEWAY_HOST", "maas.apps.sno-02.workerbm1.example.com"
+                    )
+                    LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8080"))
+                    REFRESH_SKEW_SECONDS = int(os.environ.get("REFRESH_SKEW_SECONDS", "60"))
+
+                    _token_ssl_ctx = ssl.create_default_context()
+                    _token_ssl_ctx.check_hostname = False
+                    _token_ssl_ctx.verify_mode = ssl.CERT_NONE
+
+                    _gateway_ssl_ctx = ssl.create_default_context()
+                    _gateway_ssl_ctx.check_hostname = False
+                    _gateway_ssl_ctx.verify_mode = ssl.CERT_NONE
+
+                    _lock = threading.Lock()
+                    _access_token = ""
+                    _expires_at = 0.0
+
+
+                    def _mint_token() -> tuple[str, float]:
+                        body = urllib.parse.urlencode(
+                            {
+                                "grant_type": "password",
+                                "client_id": CLIENT_ID,
+                                "client_secret": CLIENT_SECRET,
+                                "username": USERNAME,
+                                "password": PASSWORD,
+                                "scope": "openid",
+                            }
+                        ).encode()
+                        req = urllib.request.Request(
+                            TOKEN_URL,
+                            data=body,
+                            headers={"Content-Type": "application/x-www-form-urlencoded"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req, context=_token_ssl_ctx, timeout=30) as resp:
+                            payload = json.loads(resp.read())
+                        token = payload["access_token"]
+                        expires_in = int(payload.get("expires_in", 300))
+                        return token, time.time() + max(30, expires_in - REFRESH_SKEW_SECONDS)
+
+
+                    def get_token() -> str:
+                        global _access_token, _expires_at
+                        with _lock:
+                            if _access_token and time.time() < _expires_at:
+                                return _access_token
+                            token, expires_at = _mint_token()
+                            _access_token, _expires_at = token, expires_at
+                            LOG.info("refreshed maas-osac access token; valid_until=%.0f", expires_at)
+                            return _access_token
+
+
+                    def upstream_path(path: str) -> str:
+                        if path.startswith("/maas-api/"):
+                            return path
+                        if path.startswith("/v1/"):
+                            return "/maas-api" + path
+                        return "/maas-api/v1/logs" + path
+
+
+                    def gateway_request(method: str, path: str, query: str, body: bytes | None, content_type: str | None) -> tuple[int, bytes, str]:
+                        parsed = urllib.parse.urlsplit(GATEWAY_BASE)
+                        host = parsed.hostname
+                        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                        target = upstream_path(path)
+                        if query:
+                            target = f"{target}?{query}"
+
+                        headers = {
+                            "Host": GATEWAY_HOST,
+                            "Authorization": f"Bearer {get_token()}",
+                            "Accept": "application/json",
+                            "User-Agent": "maas-obs-identity-proxy",
+                            "Connection": "close",
+                        }
+                        if body is not None:
+                            headers["Content-Type"] = content_type or "application/json"
+                            headers["Content-Length"] = str(len(body))
+
+                        raw = socket.create_connection((host, port), 60)
+                        sock = _gateway_ssl_ctx.wrap_socket(raw, server_hostname=GATEWAY_HOST)
+                        conn = http.client.HTTPSConnection(host, port, timeout=60, context=_gateway_ssl_ctx)
+                        conn.sock = sock
+                        try:
+                            conn.request(method, target, body=body, headers=headers)
+                            resp = conn.getresponse()
+                            data = resp.read()
+                            ctype = resp.headers.get("Content-Type", "application/json")
+                            return resp.status, data, ctype
+                        finally:
+                            conn.close()
+
+
+                    class Handler(BaseHTTPRequestHandler):
+                        protocol_version = "HTTP/1.1"
+
+                        def log_message(self, fmt: str, *args) -> None:
+                            LOG.info("%s - " + fmt, self.address_string(), *args)
+
+                        def _send(self, code: int, body: bytes, content_type: str = "application/json") -> None:
+                            self.send_response(code)
+                            self.send_header("Content-Type", content_type)
+                            self.send_header("Content-Length", str(len(body)))
+                            self.send_header("Connection", "close")
+                            self.end_headers()
+                            if self.command != "HEAD":
+                                self.wfile.write(body)
+
+                        def do_GET(self) -> None:  # noqa: N802
+                            self._proxy()
+
+                        def do_HEAD(self) -> None:  # noqa: N802
+                            self._proxy()
+
+                        def do_POST(self) -> None:  # noqa: N802
+                            self._proxy()
+
+                        def _proxy(self) -> None:
+                            parsed = urllib.parse.urlsplit(self.path)
+                            if parsed.path in ("/health", "/ready", "/live"):
+                                self._send(200, b'{"status":"ok"}')
+                                return
+
+                            length = int(self.headers.get("Content-Length", "0") or "0")
+                            req_body = self.rfile.read(length) if length > 0 else None
+
+                            try:
+                                get_token()
+                            except Exception as exc:  # noqa: BLE001
+                                LOG.exception("token mint failed")
+                                self._send(502, json.dumps({"error": "token_mint_failed", "detail": str(exc)}).encode())
+                                return
+
+                            try:
+                                status, body, ctype = gateway_request(
+                                    self.command,
+                                    parsed.path,
+                                    parsed.query,
+                                    req_body,
+                                    self.headers.get("Content-Type"),
+                                )
+                                self._send(status, body, ctype)
+                            except Exception as exc:  # noqa: BLE001
+                                LOG.exception("upstream proxy failed")
+                                self._send(502, json.dumps({"error": "upstream_failed", "detail": str(exc)}).encode())
+
+
+                    def main() -> None:
+                        logging.basicConfig(
+                            level=os.environ.get("LOG_LEVEL", "INFO"),
+                            format="%(asctime)s %(levelname)s %(message)s",
+                        )
+                        get_token()
+                        server = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
+                        LOG.info(
+                            "listening on :%s -> %s (SNI/Host=%s)",
+                            LISTEN_PORT,
+                            GATEWAY_BASE,
+                            GATEWAY_HOST,
+                        )
+                        server.serve_forever()
+
+
+                    if __name__ == "__main__":
+                        main()
+
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: Service
+                metadata:
+                  name: maas-obs-identity-proxy
+                  namespace: redhat-ods-monitoring
+                  labels:
+                    app.kubernetes.io/name: maas-obs-identity-proxy
+                    app.kubernetes.io/part-of: maas-observability-identity
+                spec:
+                  selector:
+                    app.kubernetes.io/name: maas-obs-identity-proxy
+                  ports:
+                    - name: http
+                      port: 8080
+                      targetPort: http
+
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: apps/v1
+                kind: Deployment
+                metadata:
+                  name: maas-obs-identity-proxy
+                  namespace: redhat-ods-monitoring
+                  labels:
+                    app.kubernetes.io/name: maas-obs-identity-proxy
+                    app.kubernetes.io/part-of: maas-observability-identity
+                spec:
+                  replicas: 1
+                  selector:
+                    matchLabels:
+                      app.kubernetes.io/name: maas-obs-identity-proxy
+                  template:
+                    metadata:
+                      labels:
+                        app.kubernetes.io/name: maas-obs-identity-proxy
+                        app.kubernetes.io/part-of: maas-observability-identity
+                    spec:
+                      containers:
+                        - name: proxy
+                          image: registry.redhat.io/ubi9/python-312@sha256:5b184c2acfe9e2eb9df1a243da8e4a82fedd96e5e7f6648ec5512656177fa326
+                          imagePullPolicy: IfNotPresent
+                          command: ["python3", "/opt/app/proxy.py"]
+                          env:
+                            - name: OIDC_TOKEN_URL
+                              value: https://keycloak-maas-db.apps.sno-01.workerbm1.example.com/realms/osac/protocol/openid-connect/token
+                            - name: OIDC_CLIENT_ID
+                              valueFrom:
+                                secretKeyRef:
+                                  name: maas-obs-identity-oidc
+                                  key: clientId
+                            - name: OIDC_CLIENT_SECRET
+                              valueFrom:
+                                secretKeyRef:
+                                  name: maas-obs-identity-oidc
+                                  key: clientSecret
+                            - name: OIDC_USERNAME
+                              valueFrom:
+                                secretKeyRef:
+                                  name: maas-obs-identity-oidc
+                                  key: username
+                            - name: OIDC_PASSWORD
+                              valueFrom:
+                                secretKeyRef:
+                                  name: maas-obs-identity-oidc
+                                  key: password
+                            - name: GATEWAY_BASE
+                              value: https://maas-default-gateway-maas-gateway-class.openshift-ingress.svc.cluster.local
+                            - name: GATEWAY_HOST
+                              value: maas.apps.sno-02.workerbm1.example.com
+                            - name: LISTEN_PORT
+                              value: "8080"
+                            - name: PYTHONUNBUFFERED
+                              value: "1"
+                            - name: LOG_LEVEL
+                              value: INFO
+                          ports:
+                            - name: http
+                              containerPort: 8080
+                          volumeMounts:
+                            - name: proxy
+                              mountPath: /opt/app
+                              readOnly: true
+                          readinessProbe:
+                            httpGet:
+                              path: /ready
+                              port: http
+                            initialDelaySeconds: 5
+                            periodSeconds: 10
+                          livenessProbe:
+                            httpGet:
+                              path: /live
+                              port: http
+                            initialDelaySeconds: 10
+                            periodSeconds: 30
+                          resources:
+                            requests:
+                              cpu: 50m
+                              memory: 64Mi
+                            limits:
+                              cpu: 200m
+                              memory: 256Mi
+                      volumes:
+                        - name: proxy
+                          configMap:
+                            name: maas-obs-identity-proxy
+                            defaultMode: 0555
+
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: perses.dev/v1alpha2
+                kind: PersesDatasource
+                metadata:
+                  name: maas-portal-usage-logs-all
+                  namespace: redhat-ods-monitoring
+                  labels:
+                    app.kubernetes.io/managed-by: ai-grid-lab
+                    maas.lab/unowned: "true"
+                  annotations:
+                    maas.lab/identity-path: gateway-via-proxy
+                    maas.lab/unowned: "true"
+                spec:
+                  client:
+                    kubernetesAuth:
+                      enable: false
+                    tls:
+                      enable: false
+                  config:
+                    default: false
+                    display:
+                      name: All usage (logs)
+                    plugin:
+                      kind: LokiDatasource
+                      spec:
+                        proxy:
+                          kind: HTTPProxy
+                          spec:
+                            allowedEndpoints:
+                              - endpointPattern: /loki/api/v1/query
+                                method: GET
+                              - endpointPattern: /loki/api/v1/query_range
+                                method: GET
+                              - endpointPattern: /loki/api/v1/labels
+                                method: GET
+                              - endpointPattern: /loki/api/v1/label/([a-zA-Z0-9_-]+)/values
+                                method: GET
+                            url: http://maas-obs-identity-proxy.redhat-ods-monitoring.svc.cluster.local:8080/v1/logs
+
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: perses.dev/v1alpha2
+                kind: PersesDatasource
+                metadata:
+                  name: maas-portal-usage-logs-multi-tenancy
+                  namespace: redhat-ods-monitoring
+                  labels:
+                    app.kubernetes.io/managed-by: ai-grid-lab
+                    maas.lab/unowned: "true"
+                  annotations:
+                    maas.lab/identity-path: gateway-via-proxy
+                    maas.lab/unowned: "true"
+                spec:
+                  client:
+                    kubernetesAuth:
+                      enable: false
+                    tls:
+                      enable: false
+                  config:
+                    default: false
+                    display:
+                      name: Usage (logs)
+                    plugin:
+                      kind: LokiDatasource
+                      spec:
+                        proxy:
+                          kind: HTTPProxy
+                          spec:
+                            allowedEndpoints:
+                              - endpointPattern: /loki/api/v1/query
+                                method: GET
+                              - endpointPattern: /loki/api/v1/query_range
+                                method: GET
+                            url: http://maas-obs-identity-proxy.redhat-ods-monitoring.svc.cluster.local:8080/v1/logs?only_user=true
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: ai-grid-maas-obs-identity
+  namespace: ai-grid-policies
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: ai-grid-maas-usage-logs
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: ai-grid-maas-obs-identity

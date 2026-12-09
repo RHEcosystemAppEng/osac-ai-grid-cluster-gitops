@@ -249,3 +249,78 @@ spec:
                     # Verify the gateway's service-ca certificate. A path already mounted in the
                     # calling proxy; the controller never reads certificate bytes.
                     tls.caCertificates: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+
+    # MaaS / rh-ai Usage tab: OpenShift user-workload monitoring must be on so
+    # the DSCI metrics stack can scrape model-usage series. Chart NetworkPolicies
+    # already peer openshift-user-workload-monitoring; nothing else enables it.
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: rhoai-enable-user-workload-monitoring
+        spec:
+          remediationAction: enforce
+          severity: high
+          namespaceSelector:
+            include:
+              - openshift-monitoring
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: ConfigMap
+                metadata:
+                  name: cluster-monitoring-config
+                  namespace: openshift-monitoring
+                data:
+                  config.yaml: |
+                    enableUserWorkload: true
+
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: rhoai-user-workload-monitoring-config
+        spec:
+          remediationAction: enforce
+          severity: high
+          namespaceSelector:
+            include:
+              - openshift-user-workload-monitoring
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: ConfigMap
+                metadata:
+                  name: user-workload-monitoring-config
+                  namespace: openshift-user-workload-monitoring
+                data:
+                  config.yaml: |
+                    prometheus:
+                      retention: 7d
+
+    # Flip the dashboard flag the Usage tab reads. musthave so other
+    # dashboardConfig keys from the operator are left alone.
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: rhoai-odh-observability-dashboard
+        spec:
+          remediationAction: enforce
+          severity: high
+          namespaceSelector:
+            include:
+              - redhat-ods-applications
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: opendatahub.io/v1alpha
+                kind: OdhDashboardConfig
+                metadata:
+                  name: odh-dashboard-config
+                  namespace: redhat-ods-applications
+                spec:
+                  dashboardConfig:
+                    observabilityDashboard: true

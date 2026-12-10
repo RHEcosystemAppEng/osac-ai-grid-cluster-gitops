@@ -2,8 +2,8 @@ apiVersion: maas.opendatahub.io/v1alpha1
 kind: MaaSSubscription
 metadata:
   annotations:
-    argocd.argoproj.io/sync-wave: "4"
-    maas.opendatahub.io/retain-api-keys-on-delete: "true"
+    argocd.argoproj.io/sync-wave: '4'
+    maas.opendatahub.io/retain-api-keys-on-delete: 'true'
     openshift.io/display-name: tenant-6d35fb60-1257-4149-b61f-1852a2f7e9ba-users
     ai-grid.lab/org-retarget: osac-grid-tenant-1
   name: tenant-6d35fb60-1257-4149-b61f-1852a2f7e9ba-users
@@ -12,20 +12,14 @@ spec:
   organization:
     id: 6d35fb60-1257-4149-b61f-1852a2f7e9ba
   modelRefs:
-  - name: facebook-opt-125m
+  - name: dec
     namespace: models-as-a-service
     tokenRateLimits:
     - limit: 1000
-      window: 1m
-  - name: opt-125m
-    namespace: models-as-a-service
-    tokenRateLimits:
-    - limit: 1000
-      window: 1m
+      window: 1h
   owner:
     groups:
     - name: 6d35fb60-1257-4149-b61f-1852a2f7e9ba/ai-grid-users
-    # Lab: kubeadmin / OpenShift OAuth on rh-ai portal
     - name: system:cluster-admins
   priority: 0
 ---
@@ -33,16 +27,14 @@ apiVersion: maas.opendatahub.io/v1alpha1
 kind: MaaSAuthPolicy
 metadata:
   annotations:
-    argocd.argoproj.io/sync-wave: "4"
+    argocd.argoproj.io/sync-wave: '4'
     openshift.io/description: Auth policy for OSAC Grid Tenant 1 users
     ai-grid.lab/org-retarget: osac-grid-tenant-1
   name: tenant-6d35fb60-1257-4149-b61f-1852a2f7e9ba-users
   namespace: models-as-a-service
 spec:
   modelRefs:
-  - name: facebook-opt-125m
-    namespace: models-as-a-service
-  - name: opt-125m
+  - name: dec
     namespace: models-as-a-service
   subjects:
     groups:

@@ -1,0 +1,22 @@
+# Exposes the MaaS model gateway (maas-default-gateway, MetalLB VIP 192.168.122.220)
+# on the sno-02 router at maas.apps.sno-02.workerbm1.example.com.
+# Lab DNS resolves maas.apps.sno-02 to the router (192.168.122.102), so without
+# this Route every request 503s: the maas-api live probe drops models and
+# /v1/models returns an empty list. Passthrough preserves the gateway's own TLS.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: maas-default-gateway
+  namespace: openshift-ingress
+  annotations:
+    ai-grid.lab/purpose: maas-external-model-endpoint
+spec:
+  host: maas.apps.sno-02.workerbm1.example.com
+  to:
+    kind: Service
+    name: maas-default-gateway-maas-gateway-class
+  port:
+    targetPort: 443
+  tls:
+    termination: passthrough
+  wildcardPolicy: None

@@ -19,8 +19,8 @@ spec:
   generators:
     # ACM and argo-registration must start before a cluster Secret exists.
     - git:
-        repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
-        revision: main
+        repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
+        revision: lab/workerbm1-dedicated-hub
         files:
           - path: apps/acm/application.yaml
           - path: apps/acm-models/application.yaml
@@ -41,6 +41,7 @@ spec:
           - path: apps/argo-registration/application.yaml
           - path: apps/rhoai/application.yaml
           - path: apps/rhoai-prerequisites/application.yaml
+          - path: cluster-config/application.yaml
           - path: bootstrap/dedicated-hub/application.yaml
           # The delivery half of the hub's MaaS usage-log store: the Loki operator that
           # apps/ai-grid-o11y's LokiStack needs, and the ACM policy that hands each site
@@ -58,11 +59,11 @@ spec:
             spec:
               project: default
               sources:
-                - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
-                  targetRevision: main
+                - repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
+                  targetRevision: lab/workerbm1-dedicated-hub
                   ref: values
-                - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
-                  targetRevision: main
+                - repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
+                  targetRevision: lab/workerbm1-dedicated-hub
                   path: charts/ai-grid-o11y
                   helm:
                     valueFiles:
@@ -90,8 +91,8 @@ spec:
     - matrix:
         generators:
           - git:
-              repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
-              revision: main
+              repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
+              revision: lab/workerbm1-dedicated-hub
               files:
                 - path: apps/odf/application.yaml
           - clusters:

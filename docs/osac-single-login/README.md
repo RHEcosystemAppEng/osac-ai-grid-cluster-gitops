@@ -65,7 +65,6 @@ often `maas-db`).
 | `verify-hub-federation.sh` | Checks IdP / binding / BFF callback on OAuthClient |
 | `bff-hub-oauth-config.sh` | Emit `HUB_OAUTH_*` env from live hub state |
 | `bff-hub-oauth-secret.sh` | Apply Secret for `console.hubOAuth.existingSecret` |
-| `grids-config.sh` / `grids-secret.sh` | Deprecated wrappers for the BFF scripts (no `osac-ui-grids`) |
 
 ### Lab (stand-in realm on the hub)
 

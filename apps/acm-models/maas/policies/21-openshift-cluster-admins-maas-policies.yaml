@@ -1,0 +1,79 @@
+# Portal login via rh-ai uses OpenShift OAuth (kubeadmin / cluster-admins).
+# Authorino keeps those groups unprefixed (no org_id), so Keycloak-qualified
+# AuthPolicies never match and /v1/models stays empty in the UI.
+# Organization id is the OSAC Fulfillment tenant (`shared`), not a Keycloak org UUID.
+apiVersion: maas.opendatahub.io/v1alpha1
+kind: MaaSSubscription
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+    maas.opendatahub.io/retain-api-keys-on-delete: "true"
+    openshift.io/display-name: openshift-cluster-admins
+    ai-grid.lab/purpose: rh-ai-portal-openshift-oauth
+  name: openshift-cluster-admins
+  namespace: models-as-a-service
+spec:
+  organization:
+    id: shared
+  modelRefs:
+  - name: facebook-opt-125m
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1m
+  - name: opt-125m
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1m
+  - name: opt-125m-testing
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1m
+  - name: new-model
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1m
+  - name: testing
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1m
+  - name: ui-smoke-model
+    namespace: models-as-a-service
+    tokenRateLimits:
+    - limit: 1000
+      window: 1m
+  owner:
+    groups:
+    - name: system:cluster-admins
+  priority: 10
+---
+apiVersion: maas.opendatahub.io/v1alpha1
+kind: MaaSAuthPolicy
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+    openshift.io/description: Auth policy for OpenShift rh-ai portal cluster-admins (kubeadmin)
+    ai-grid.lab/purpose: rh-ai-portal-openshift-oauth
+  name: openshift-cluster-admins
+  namespace: models-as-a-service
+spec:
+  modelRefs:
+  - name: facebook-opt-125m
+    namespace: models-as-a-service
+  - name: opt-125m
+    namespace: models-as-a-service
+  - name: opt-125m-testing
+    namespace: models-as-a-service
+  - name: new-model
+    namespace: models-as-a-service
+  - name: testing
+    namespace: models-as-a-service
+  - name: ui-smoke-model
+    namespace: models-as-a-service
+  subjects:
+    groups:
+    - name: system:cluster-admins

@@ -24,6 +24,85 @@ spec:
                 kind: Namespace
                 metadata:
                   name: limitador-redis
+            # Spoke-local Redis until Submariner ServiceExport/MCS is available.
+            # Hub Redis remains owned by apps/limitador-redis.
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: apps/v1
+                kind: Deployment
+                metadata:
+                  name: limitador-redis-master
+                  namespace: limitador-redis
+                  labels:
+                    app: limitador-redis
+                    app.kubernetes.io/name: limitador-redis-master
+                spec:
+                  replicas: 1
+                  selector:
+                    matchLabels:
+                      app: limitador-redis
+                      app.kubernetes.io/name: limitador-redis-master
+                  template:
+                    metadata:
+                      labels:
+                        app: limitador-redis
+                        app.kubernetes.io/name: limitador-redis-master
+                    spec:
+                      containers:
+                        - name: redis
+                          image: registry.redhat.io/rhel9/redis-7@sha256:8e0c52a2f304473c1f62d1112e116e0e8d541ed9cbeea86f6ece3318146be105
+                          ports:
+                            - name: redis
+                              containerPort: 6379
+                              protocol: TCP
+                          resources:
+                            requests:
+                              cpu: 50m
+                              memory: 64Mi
+                            limits:
+                              cpu: 250m
+                              memory: 256Mi
+                          securityContext:
+                            allowPrivilegeEscalation: false
+                            capabilities:
+                              drop:
+                                - ALL
+                            runAsNonRoot: true
+                            seccompProfile:
+                              type: RuntimeDefault
+                          readinessProbe:
+                            tcpSocket:
+                              port: redis
+                            initialDelaySeconds: 5
+                            periodSeconds: 10
+                          livenessProbe:
+                            tcpSocket:
+                              port: redis
+                            initialDelaySeconds: 15
+                            periodSeconds: 20
+                      securityContext:
+                        runAsNonRoot: true
+                        seccompProfile:
+                          type: RuntimeDefault
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: Service
+                metadata:
+                  name: limitador-redis-master
+                  namespace: limitador-redis
+                  labels:
+                    app: limitador-redis
+                    app.kubernetes.io/name: limitador-redis-master
+                spec:
+                  ports:
+                    - name: redis
+                      port: 6379
+                      targetPort: redis
+                      protocol: TCP
+                  selector:
+                    app: limitador-redis
+                    app.kubernetes.io/name: limitador-redis-master
             - complianceType: musthave
               objectDefinition:
                 apiVersion: v1
@@ -33,7 +112,7 @@ spec:
                   namespace: kuadrant-system
                 type: Opaque
                 stringData:
-                  URL: redis://limitador-redis-master.limitador-redis.svc.clusterset.local:6379
+                  URL: redis://limitador-redis-master.limitador-redis.svc.cluster.local:6379
             - complianceType: musthave
               objectDefinition:
                 apiVersion: limitador.kuadrant.io/v1alpha1
@@ -42,6 +121,13 @@ spec:
                   name: limitador
                   namespace: kuadrant-system
                 spec:
+                  resourceRequirements:
+                    requests:
+                      cpu: 250m
+                      memory: 512Mi
+                    limits:
+                      cpu: "1"
+                      memory: 2Gi
                   storage:
                     redis:
                       configSecretRef:

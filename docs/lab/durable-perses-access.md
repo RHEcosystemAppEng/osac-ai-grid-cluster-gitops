@@ -33,9 +33,10 @@ Do not settle on `oc port-forward` or an SNI mux as the steady state.
 ```bash
 export KUBECONFIG=<hub-kubeconfig>
 
-# 1) COO + Perses UIPlugin (if not already)
-oc apply -f docs/lab/manifests/coo-perses-monitoring.yaml
-# wait for CSV Succeeded and pods Running in openshift-cluster-observability-operator
+# 1) COO + Perses UIPlugin (if not already): Argo-managed in
+#    apps/ai-grid-usage-logs/manifests/01-coo-perses-monitoring.yaml — sync the
+#    ai-grid-usage-logs Application instead of applying by hand, and wait for
+#    CSV Succeeded and pods Running in openshift-cluster-observability-operator
 
 # 2) LoadBalancer front (VIP assigned by MetalLB / cloud LB — do not pin in git)
 oc apply -f docs/lab/manifests/perses-lb-service.yaml

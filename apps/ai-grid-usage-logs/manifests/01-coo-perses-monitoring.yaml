@@ -6,24 +6,29 @@
 # already has an LVMS OperatorGroup, so ObjectBucketClaim CRDs never appear.
 # Installing COO here unblocks Perses without waiting on ODF/MCO.
 #
-# Apply:
-#   oc apply -f docs/lab/manifests/coo-perses-monitoring.yaml
+# Managed by this Application (Argo adopts any hand-applied copy on first
+# sync), so the plugin survives hub reboots and Argo self-heal.
 #
 # In-cluster console: console.perses.url = https://perses.<this-ns>.svc:8080
 # Off-cluster OSAC: see docs/lab/durable-perses-access.md (LoadBalancer + optional bastion).
----
 apiVersion: v1
 kind: Namespace
 metadata:
   name: openshift-cluster-observability-operator
   labels:
     openshift.io/cluster-monitoring: "true"
+  annotations:
+    ai-grid.lab/purpose: coo-perses-monitoring
+    argocd.argoproj.io/sync-wave: "0"
 ---
 apiVersion: operators.coreos.com/v1
 kind: OperatorGroup
 metadata:
   name: openshift-cluster-observability-operator
   namespace: openshift-cluster-observability-operator
+  annotations:
+    ai-grid.lab/purpose: coo-perses-monitoring
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   upgradeStrategy: Default
 ---
@@ -32,6 +37,9 @@ kind: Subscription
 metadata:
   name: cluster-observability-operator
   namespace: openshift-cluster-observability-operator
+  annotations:
+    ai-grid.lab/purpose: coo-perses-monitoring
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   channel: stable
   name: cluster-observability-operator
@@ -43,6 +51,9 @@ apiVersion: observability.openshift.io/v1alpha1
 kind: UIPlugin
 metadata:
   name: monitoring
+  annotations:
+    ai-grid.lab/purpose: coo-perses-monitoring
+    argocd.argoproj.io/sync-wave: "3"
 spec:
   type: Monitoring
   monitoring:

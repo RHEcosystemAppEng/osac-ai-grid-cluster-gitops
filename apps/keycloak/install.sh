@@ -87,18 +87,12 @@ kubectl rollout status deployment/keycloak -n "$namespace" --timeout=300s
 kubectl kustomize --load-restrictor=LoadRestrictionsNone "$script_dir/overlays/direct/jobs" \
   > "$tmpdir/realm-sync-jobs.yaml"
 kubectl delete job keycloak-realm-sync-bootstrap keycloak-saas-realm-sync \
-  osac-hub-federation -n "$namespace" --ignore-not-found
-
-apply_and_wait() {
-  local name="$1" timeout="$2"
-  kubectl apply -f "$tmpdir/realm-sync-jobs.yaml" \
-    -l "app.kubernetes.io/name=$name"
-  kubectl wait --for=condition=complete "job/$name" \
-    -n "$namespace" --timeout="$timeout"
-}
-
-apply_and_wait keycloak-realm-sync-bootstrap 900s
-apply_and_wait keycloak-saas-realm-sync 900s
-# Hub federation last: it patches the cluster's OAuth only after the osac
-# realm the sync jobs materialized is serving.
-apply_and_wait osac-hub-federation 1800s
+  -n "$namespace" --ignore-not-found
+kubectl apply -f "$tmpdir/realm-sync-jobs.yaml" \
+  -l app.kubernetes.io/name=keycloak-realm-sync-bootstrap
+kubectl wait --for=condition=complete job/keycloak-realm-sync-bootstrap \
+  -n "$namespace" --timeout=900s
+kubectl apply -f "$tmpdir/realm-sync-jobs.yaml" \
+  -l app.kubernetes.io/name=keycloak-saas-realm-sync
+kubectl wait --for=condition=complete job/keycloak-saas-realm-sync \
+  -n "$namespace" --timeout=900s

@@ -188,53 +188,6 @@ def write(path, content):
         stream.write(content)
 
 
-def check_osac_hub_federation_job(documents):
-    """The hub federation Job carries the OSAC-8563 contract in its script.
-
-    Render-level: the behavior the script implements (merge one osac IdP
-    entry, the client and trust material names, the claims, the group
-    binding) is pinned here so a careless edit fails the suite, not the
-    sync."""
-    job = find(documents, "Job", "osac-hub-federation")
-    container = job["spec"]["template"]["spec"]["containers"][0]
-    # The overlay-patchable inputs, defaults = the lab stand-in's values.
-    assert {env["name"]: env["value"] for env in container["env"]} == {
-        "OSAC_ISSUER": "",
-        "OSAC_IDP_NAME": "osac",
-        "OSAC_REALM_CLIENT": "openshift-oauth-osac",
-        "OSAC_ADMIN_GROUP": "ai-grid-provider-admins",
-        "OSAC_ADMIN_ROLE": "ai-grid-provider-admin",
-        "OSAC_ADMIN_BINDING": "ai-grid-osac-provider-admin",
-        "OSAC_PROXY_CLIENT": "ai-grid-proxy",
-        "OSAC_CONSOLE_ROUTE": "ai-grid-provider-console",
-        "OSAC_CONSOLE_NAMESPACE": "ai-grid",
-        "GRID_ID": "",
-        "OSAC_PROXY_REDIRECTS": "",
-    }, job
-    text = script(container)
-    # One osac entry merged, other providers kept (name via the env input).
-    assert 'os.environ["OSAC_IDP_NAME"]' in text and '!= idp["name"]' in text, text
-    # The relying party and the trust material the IdP entry references.
-    assert 'os.environ["OSAC_REALM_CLIENT"]' in text, text
-    assert '"clientSecret": {"name": "osac-federation"}' in text, text
-    assert '"ca": {"name": "osac-federation-ca"}' in text, text
-    # The claims the hub reads, groups included.
-    assert '"groups": ["groups"]' in text, text
-    # The group binding the realm's claim materializes at login (names via
-    # the env inputs; the defaults are pinned in the env assertion above).
-    assert 'os.environ["OSAC_ADMIN_BINDING"]' in text, text
-    assert 'os.environ["OSAC_ADMIN_GROUP"]' in text, text
-    # The issuer comes from the Keycloak route, never a hard-coded host.
-    assert "realms/osac" in text and "apps.sno-01" not in text, text
-    # Production mode consumes the handed-off material instead of minting.
-    assert "production mode" in text, text
-    assert "openshift-config get secret osac-federation" in text, text
-    # The grids hand-off: OAuthClient plus the emitted entry, off by default.
-    assert '"kind": "OAuthClient"' in text, text
-    assert '"grids.json"' in text, text
-    assert "GRID_ID and OSAC_PROXY_REDIRECTS must be set together" in text, text
-
-
 def check_overlay(overlay, with_examples, with_hooks):
     documents = render(overlay)
     out = os.path.join(OUT_DIR, overlay)
@@ -311,21 +264,14 @@ def check_overlay(overlay, with_examples, with_hooks):
     if not with_hooks:
         assert jobs == [], overlay
     else:
-        # The osac-hub-federation hook ships with the examples component.
-        names = {"keycloak-realm-sync-bootstrap", "keycloak-saas-realm-sync"}
-        if with_examples:
-            names.add("osac-hub-federation")
-        assert {job["metadata"]["name"] for job in jobs} == names, overlay
+        assert {job["metadata"]["name"] for job in jobs} == {"keycloak-realm-sync-bootstrap",
+                                                            "keycloak-saas-realm-sync"}, overlay
         bootstrap_job = find(documents, "Job", "keycloak-realm-sync-bootstrap")
         sync_job = find(documents, "Job", "keycloak-saas-realm-sync")
-        # Argo CD runs hooks of one phase in sync-wave order: bootstrap first,
-        # and the hub federation only after the realm is in place.
+        # Argo CD runs hooks of one phase in sync-wave order: bootstrap first.
         waves = {job["metadata"]["name"]: int(job["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"])
                  for job in jobs}
         assert waves["keycloak-realm-sync-bootstrap"] < waves["keycloak-saas-realm-sync"], waves
-        if with_examples:
-            assert waves["keycloak-saas-realm-sync"] < waves["osac-hub-federation"], waves
-            check_osac_hub_federation_job(documents)
 
         # The bootstrap Job: the admin's two keys and the sync client's secret, nothing else.
         bootstrap_pod, bootstrap = check_hook_pod(bootstrap_job, "bootstrap")

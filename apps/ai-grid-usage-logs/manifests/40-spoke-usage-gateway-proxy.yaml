@@ -1,0 +1,301 @@
+# Spoke stand-in for MaaS's local Loki gateway (Service usage-gateway-http on
+# :8080, path /api/logs/v1/application). AI Grid keeps usage on the hub
+# LokiStack under the infrastructure tenant and already ships the reader
+# credential. This Policy:
+#
+#   1. Copies hub reader endpoint/token/CA into redhat-ods-monitoring
+#   2. Runs an HTTPS reverse proxy behind Service usage-gateway-http
+#   3. Remaps /api/logs/v1/application -> hub /api/logs/v1/infrastructure
+#   4. Injects the OpenShift service-CA bundle MaaS Perses datasources expect
+#   5. Adds kubeadmin to rhods-admins for RHOAI admin Usage views
+#
+# Bound to Placement ai-grid-maas-usage-logs (ingress + combined).
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: ai-grid-spoke-usage-gateway-proxy
+  namespace: ai-grid-policies
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+    policies.open-cluster-management.io/standards: NIST SP 800-53
+    policies.open-cluster-management.io/categories: CM Configuration Management
+    policies.open-cluster-management.io/controls: CM-2 Baseline Configuration
+spec:
+  remediationAction: enforce
+  disabled: false
+  hubTemplateOptions:
+    serviceAccountName: usage-logs-templating
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: ai-grid-spoke-usage-gateway-proxy
+        spec:
+          remediationAction: enforce
+          severity: high
+          pruneObjectBehavior: None
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: Secret
+                type: Opaque
+                metadata:
+                  name: usage-logs-hub-read
+                  namespace: redhat-ods-monitoring
+                data:
+                  endpoint: '{{hub fromSecret "ai-grid-policies" "usage-logs-hub-read-credential" "endpoint" hub}}'
+                  token: '{{hub fromSecret "ai-grid-policies" "usage-logs-hub-read-credential" "token" hub}}'
+                  ca.crt: '{{hub base64enc (default (fromConfigMap "openshift-config-managed" "default-ingress-cert" "ca-bundle.crt") (lookup "route.openshift.io/v1" "Route" "redhat-ods-monitoring" "usage-logs").spec.tls.caCertificate) hub}}'
+
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: ConfigMap
+                metadata:
+                  name: usage-logs-hub-proxy
+                  namespace: redhat-ods-monitoring
+                data:
+                  proxy.py: |
+                    #!/usr/bin/env python3
+                    """HTTPS stand-in for usage-gateway-http -> hub infrastructure Loki."""
+                    import os
+                    import ssl
+                    from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+                    from urllib.error import HTTPError, URLError
+                    from urllib.request import Request, urlopen
+
+                    LISTEN = ("0.0.0.0", int(os.environ.get("LISTEN_PORT", "8080")))
+                    ENDPOINT = os.environ["HUB_LOKI_ENDPOINT"].rstrip("/")
+                    TOKEN = os.environ["HUB_LOKI_TOKEN"]
+                    CA_FILE = os.environ.get("HUB_LOKI_CA", "/etc/usage-logs-hub/ca.crt")
+                    TLS_CERT = os.environ.get("TLS_CERT", "/etc/tls/tls.crt")
+                    TLS_KEY = os.environ.get("TLS_KEY", "/etc/tls/tls.key")
+                    LOCAL_PREFIX = "/api/logs/v1/application"
+
+                    def client_ssl_context():
+                        ctx = ssl.create_default_context()
+                        if os.path.exists(CA_FILE) and os.path.getsize(CA_FILE) > 0:
+                            ctx.load_verify_locations(CA_FILE)
+                        return ctx
+
+                    def server_ssl_context():
+                        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                        ctx.load_cert_chain(TLS_CERT, TLS_KEY)
+                        return ctx
+
+                    class Handler(BaseHTTPRequestHandler):
+                        protocol_version = "HTTP/1.1"
+
+                        def log_message(self, fmt, *args):
+                            print("[%s] %s" % (self.log_date_time_string(), fmt % args), flush=True)
+
+                        def do_GET(self):
+                            path = self.path
+                            if path.startswith(LOCAL_PREFIX):
+                                path = path[len(LOCAL_PREFIX):] or "/"
+                            # health for probes without hitting hub
+                            if path in ("/", "/healthz", "/readyz"):
+                                body = b"ok"
+                                self.send_response(200)
+                                self.send_header("Content-Type", "text/plain")
+                                self.send_header("Content-Length", str(len(body)))
+                                self.end_headers()
+                                self.wfile.write(body)
+                                return
+                            upstream = ENDPOINT + path
+                            headers = {
+                                "Authorization": "Bearer %s" % TOKEN,
+                                "Accept": self.headers.get("Accept", "application/json"),
+                            }
+                            try:
+                                req = Request(upstream, headers=headers, method="GET")
+                                with urlopen(req, timeout=60, context=client_ssl_context()) as resp:
+                                    body = resp.read()
+                                    self.send_response(resp.status)
+                                    for k, v in resp.headers.items():
+                                        if k.lower() in ("transfer-encoding", "connection", "content-length"):
+                                            continue
+                                        self.send_header(k, v)
+                                    self.send_header("Content-Length", str(len(body)))
+                                    self.end_headers()
+                                    self.wfile.write(body)
+                            except HTTPError as e:
+                                body = e.read() if hasattr(e, "read") else b""
+                                self.send_response(e.code)
+                                self.send_header("Content-Type", "application/json")
+                                self.send_header("Content-Length", str(len(body)))
+                                self.end_headers()
+                                self.wfile.write(body)
+                            except URLError as e:
+                                msg = ("upstream error: %s" % e).encode()
+                                self.send_response(502)
+                                self.send_header("Content-Type", "text/plain")
+                                self.send_header("Content-Length", str(len(msg)))
+                                self.end_headers()
+                                self.wfile.write(msg)
+
+                        def do_HEAD(self):
+                            self.do_GET()
+
+                    httpd = ThreadingHTTPServer(LISTEN, Handler)
+                    httpd.socket = server_ssl_context().wrap_socket(httpd.socket, server_side=True)
+                    httpd.serve_forever()
+
+            # Service before Deployment so OpenShift can mint usage-gateway-http-tls.
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: Service
+                metadata:
+                  name: usage-gateway-http
+                  namespace: redhat-ods-monitoring
+                  labels:
+                    app: usage-logs-hub-proxy
+                    # Match MaaS NetworkPolicy egress (usage-tenancy-proxy → gateway).
+                    app.kubernetes.io/component: lokistack-gateway
+                    app.kubernetes.io/instance: usage
+                    app.kubernetes.io/name: lokistack
+                  annotations:
+                    service.beta.openshift.io/serving-cert-secret-name: usage-gateway-http-tls
+                spec:
+                  selector:
+                    app: usage-logs-hub-proxy
+                  ports:
+                    - name: https
+                      port: 8080
+                      targetPort: 8080
+
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: ConfigMap
+                metadata:
+                  name: usage-gateway-ca-bundle
+                  namespace: redhat-ods-monitoring
+                  annotations:
+                    service.beta.openshift.io/inject-cabundle: "true"
+                data: {}
+
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: apps/v1
+                kind: Deployment
+                metadata:
+                  name: usage-logs-hub-proxy
+                  namespace: redhat-ods-monitoring
+                  labels:
+                    app: usage-logs-hub-proxy
+                    app.kubernetes.io/component: lokistack-gateway
+                    app.kubernetes.io/instance: usage
+                    app.kubernetes.io/name: lokistack
+                spec:
+                  replicas: 1
+                  selector:
+                    matchLabels:
+                      app: usage-logs-hub-proxy
+                  template:
+                    metadata:
+                      labels:
+                        app: usage-logs-hub-proxy
+                        # Required by usage-tenancy-proxy-egress-restrict on :8080.
+                        app.kubernetes.io/component: lokistack-gateway
+                        app.kubernetes.io/instance: usage
+                        app.kubernetes.io/name: lokistack
+                    spec:
+                      containers:
+                        - name: proxy
+                          # Same stream the MaaS tenancy proxy already pulls on this site.
+                          image: registry.redhat.io/ubi9/python-312@sha256:5b184c2acfe9e2eb9df1a243da8e4a82fedd96e5e7f6648ec5512656177fa326
+                          imagePullPolicy: IfNotPresent
+                          command: ["python3", "/opt/app/proxy.py"]
+                          env:
+                            - name: LISTEN_PORT
+                              value: "8080"
+                            - name: HUB_LOKI_ENDPOINT
+                              valueFrom:
+                                secretKeyRef:
+                                  name: usage-logs-hub-read
+                                  key: endpoint
+                            - name: HUB_LOKI_TOKEN
+                              valueFrom:
+                                secretKeyRef:
+                                  name: usage-logs-hub-read
+                                  key: token
+                            - name: HUB_LOKI_CA
+                              value: /etc/usage-logs-hub/ca.crt
+                            - name: TLS_CERT
+                              value: /etc/tls/tls.crt
+                            - name: TLS_KEY
+                              value: /etc/tls/tls.key
+                            - name: PYTHONUNBUFFERED
+                              value: "1"
+                          ports:
+                            - name: https
+                              containerPort: 8080
+                          volumeMounts:
+                            - name: proxy
+                              mountPath: /opt/app
+                              readOnly: true
+                            - name: hub-cred
+                              mountPath: /etc/usage-logs-hub
+                              readOnly: true
+                            - name: tls
+                              mountPath: /etc/tls
+                              readOnly: true
+                          readinessProbe:
+                            tcpSocket:
+                              port: 8080
+                            initialDelaySeconds: 2
+                            periodSeconds: 5
+                          livenessProbe:
+                            tcpSocket:
+                              port: 8080
+                            initialDelaySeconds: 5
+                            periodSeconds: 10
+                          resources:
+                            requests:
+                              cpu: 10m
+                              memory: 64Mi
+                            limits:
+                              memory: 256Mi
+                      volumes:
+                        - name: proxy
+                          configMap:
+                            name: usage-logs-hub-proxy
+                            defaultMode: 0555
+                        - name: hub-cred
+                          secret:
+                            secretName: usage-logs-hub-read
+                            items:
+                              - key: ca.crt
+                                path: ca.crt
+                        - name: tls
+                          secret:
+                            secretName: usage-gateway-http-tls
+
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: user.openshift.io/v1
+                kind: Group
+                metadata:
+                  name: rhods-admins
+                users:
+                  - kubeadmin
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: ai-grid-spoke-usage-gateway-proxy
+  namespace: ai-grid-policies
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: ai-grid-maas-usage-logs
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: ai-grid-spoke-usage-gateway-proxy

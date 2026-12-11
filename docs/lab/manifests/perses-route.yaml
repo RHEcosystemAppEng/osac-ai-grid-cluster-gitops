@@ -1,0 +1,32 @@
+# Optional OpenShift Route for Perses (reencrypt). Useful for same-cluster or
+# clients that *can* reach hub ingress. Off-cluster OSAC BFFs blocked on
+# HostNetwork ingress should use perses-lb + bastion forward instead
+# (docs/lab/durable-perses-access.md).
+#
+# Host is left empty so the router assigns <name>-<namespace>.<apps domain>.
+# To set a host explicitly at apply time (not in git):
+#   oc apply -f docs/lab/manifests/perses-route.yaml
+#   oc -n openshift-cluster-observability-operator patch route perses --type merge \
+#     -p "{\"spec\":{\"host\":\"<desired-host>\"}}"
+# Then inject destinationCACertificate via apply-perses-route.sh.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: perses
+  namespace: openshift-cluster-observability-operator
+  labels:
+    app.kubernetes.io/name: perses
+    ai-grid.lab/source: lab-perses-enable
+  annotations:
+    haproxy.router.openshift.io/timeout: 60s
+spec:
+  to:
+    kind: Service
+    name: perses
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: reencrypt
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None

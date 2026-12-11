@@ -5,7 +5,7 @@ cluster into ACM without putting cluster-specific data in this repository.
 
 ## Recommendation
 
-Use a one-time, parameterized import for the initial cluster
+Use a one-time, parameterized `clusteradm` import for the initial cluster
 registration. After ACM accepts the cluster, the existing GitOps resources
 discover it dynamically:
 
@@ -161,7 +161,8 @@ as an override when present.
 - Submariner gateway nodes. Every managed cluster gets the add-on with two
   gateways and Globalnet. Label two workers `submariner.io/gateway=true` on each
   cluster, the hub included, because the add-on has no cloud credentials to do it. Over it the site reaches the hub's enrollment service
-  and the MaaS database primary.
+  and the MaaS database primary. A cluster with a single node labels it and runs
+  one gateway, without failover.
 - A default router the other sites can reach. Peers dial the provider gateway
   through it on 443 with TLS passthrough.
 - DNS that returns valid AAAA records for the router's wildcard names, or
@@ -173,8 +174,10 @@ as an override when present.
   itself is fine: answer NODATA) leaves every GridSite Connecting. Check with
   `dig AAAA router-default.apps.<cluster>.<domain>`.
 - Capacity for the sample models: three replicas of 1 CPU and 10Gi memory. A
-  GPU model needs GPU nodes and the NVIDIA operator, which this repository does
-  not install.
+  GPU model needs GPU nodes and the NVIDIA GPU operator: the rhoai chart
+  subscribes the site to NFD and the GPU operator; create their
+  `NodeFeatureDiscovery` and `ClusterPolicy` instances (each operator's CSV
+  carries an example in its `alm-examples` annotation).
 - No registry setup. Policies deliver the pull Secrets and the image mirror.
 
 ## Trusting the MaaS home's ingress CA
@@ -237,12 +240,31 @@ else.
 ## Prerequisites
 
 - Access to an ACM hub cluster and the target managed cluster in one
-  kubeconfig.
-- `kubectl` and `jq` installed locally. Upstream OCM hubs also require
-  `clusteradm`; ACM/MCE imports do not use it.
-- Permission to inspect the hub's MCE CRD, create the runtime cluster identity,
-  and read its generated import Secret, plus permission to install the generated
-  resources on the target cluster.
+  kubeconfig, each under its own context. Kubeconfigs from the agent-based
+  installer all name their context and user `admin`, so merging them as they
+  are keeps only one. Rename both first:
+
+  ```sh
+  for c in hub site-a; do   # one per install directory, named as you like
+    KUBECONFIG=$c/auth/kubeconfig kubectl config view --raw -o json \
+      | jq --arg c "$c" '.contexts[0].name = $c | .contexts[0].context.user = "admin-" + $c | .users[0].name = "admin-" + $c' > "$c.json"
+  done
+  KUBECONFIG=$(ls ./*.json | paste -sd: -) kubectl config view --flatten > grid.kubeconfig
+  ```
+
+- `kubectl`, `clusteradm`, and `jq` installed locally. The RBAC that
+  `clusteradm join` v1.4.0 installs does not let the klusterlet operator read
+  the `ocm-tls-profile` ConfigMap that ACM 2.17's operator reads at start, so it
+  runs until its pod first restarts and then crash-loops (the agents keep
+  working). Until a matching `clusteradm` fixes it, grant it on each imported
+  cluster:
+
+  ```sh
+  kubectl -n open-cluster-management create role klusterlet-tls-profile-reader \
+    --verb=get,list,watch --resource=configmaps
+  kubectl -n open-cluster-management create rolebinding klusterlet-tls-profile-reader \
+    --role=klusterlet-tls-profile-reader --serviceaccount=open-cluster-management:klusterlet
+  ```
 - A short, stable cluster name that follows DNS-1123 label rules. Avoid using
   a kubeconfig context or infrastructure hostname as the ACM cluster name.
 - Enough capacity on the target cluster for the applications that the
@@ -280,38 +302,18 @@ After reviewing the summary, rerun the command with `--yes`. The script:
 
 1. Validates that both kubeconfig contexts exist and the cluster name is
    DNS-1123 compliant.
-2. Detects ACM/MCE through the hub's
-   `multiclusterengines.multicluster.openshift.io` CRD. Discovery or
-   `ManagedCluster` access errors stop the import; they never trigger a fallback.
-3. Reuses an existing `ManagedCluster`. A joined cluster is not bootstrapped
-   again; an unfinished ACM import can be retried.
-4. On ACM/MCE, creates the initial Namespace and accepted `ManagedCluster` when
-   absent, then waits for the import controller's `${CLUSTER_NAME}-import` Secret.
-   It applies the generated `crds.yaml`, waits for the CRDs to be established,
-   and applies `import.yaml` to the selected spoke. Existing unjoined imports
-   are accepted if necessary and resume by reapplying that same generated bundle.
-5. On upstream OCM, uses the existing `clusteradm` join/token/accept flow.
-6. Waits for the `ManagedClusterJoined` condition.
-7. Enables the `application-manager` add-on required by this repository's
+2. Detects an existing `ManagedCluster` and resumes its registration instead
+   of reinstalling the klusterlet.
+3. Gets a hub join token only for a new import.
+4. Installs the klusterlet on the target cluster.
+5. Waits for the `ManagedCluster` to be created.
+6. Accepts the cluster on the hub when `spec.hubAcceptsClient` is false.
+7. Approves the cluster CSR when needed, including Red Hat ACM's
+   `multicluster-engine` registration service account.
+8. Waits for the `ManagedClusterJoined` condition.
+9. Enables the `application-manager` add-on required by this repository's
    legacy `GitOpsCluster` integration.
-8. Waits for the add-on to become Available and for Argo CD's cluster secret
-   to be created.
-
-The ACM path follows the [MCE manual import procedure](https://stolostron.github.io/mce-docs/import_cli.html#importing-with-manual-command).
-The hub chooses the operator image and namespace in its generated bundle. Do
-not use upstream `clusteradm join` to bootstrap an ACM-managed cluster: it can
-leave an upstream operator in `open-cluster-management` after ACM installs its
-own operator in `open-cluster-management-agent`. Their shared ClusterRoleBinding
-then points to ACM's ServiceAccount, and the leftover bootstrap pod loses its
-permissions and crash-loops.
-
-The script never falls back to `clusteradm` if an ACM import Secret is missing,
-incomplete or unreadable. It waits up to 60 polls (five seconds apart, with
-15-second request timeouts) for both bundle entries, then fails for a safe retry.
-It does not remove leftovers from older imports or alter the active Klusterlet
-and its shared RBAC during cleanup. An already joined cluster with a leftover
-bootstrap Deployment needs a separate, scoped cleanup after verifying which
-operator is active.
+10. Waits for Argo CD's cluster secret to be created.
 
 The script creates no `KlusterletAddonConfig`, so ACM installs no Search
 collector by itself. The hub's `search-collector` policy
@@ -320,24 +322,17 @@ within a minute of the import, so ACM Search indexes the new cluster. A cluster
 imported with a `KlusterletAddonConfig` keeps whatever that config says.
 
 The script is safe to rerun after a partial import. If the cluster is already
-accepted and joined, it performs no registration changes and verifies the
-joined condition and the existing GitOps registration.
+accepted and joined, it performs no registration changes and returns after
+verifying the joined condition.
 
-Only the upstream OCM path requests a short-lived join token. It discovers
-`agent-registration-bootstrap` or accepts `--registration-sa-namespace` for a
-custom namespace; `--use-bootstrap-token` selects clusteradm's bootstrap-token
-flow. ACM gets its bootstrap credentials from the generated import bundle.
+The script automatically requests a short-lived token from
+`agent-registration-bootstrap` in either the upstream OCM namespace
+(`open-cluster-management`) or the Red Hat ACM namespace
+(`multicluster-engine`). Use `--registration-sa-namespace` only if your hub
+stores that service account in another namespace.
 
-For an upstream OCM hub behind a load balancer or NAT where the public
-`cluster-info` endpoint is not usable, add `--force-internal-endpoint-lookup`.
-These token and endpoint-lookup options are rejected on ACM/MCE hubs; remove
-any inherited `REGISTRATION_SA_NAMESPACE` setting when using the ACM path.
-
-Run the local import regression checks without connecting to a cluster:
-
-```sh
-python3 tests/import-managed-cluster-test.py
-```
+For a hub behind a load balancer or NAT where the public `cluster-info`
+endpoint is not usable, add `--force-internal-endpoint-lookup`.
 
 ## Verify GitOps discovery
 
@@ -369,14 +364,10 @@ model with the serving gateway address on 443, a base path and a credential.
 ## Security and repeatability
 
 - Do not commit kubeconfig contexts, cluster names, API URLs, or join tokens.
-- Treat the generated import bundle and join tokens as credentials. The ACM
-  bundle includes bootstrap credentials and can include image-pull credentials;
-  the script decodes it in memory and passes it to `kubectl` on stdin, without
-  writing it to disk or passing it as a command-line argument. Do not run the
-  script with shell tracing or capture its credential-bearing input streams.
-- On upstream OCM, `clusteradm join` accepts the token as a command-line
-  argument, so it can be visible in the local process list while that command
-  runs.
+- Treat the join token as a short-lived secret.
+- The script does not write the token to disk, but `clusteradm join` accepts
+  the token as a command-line argument, so it can be visible in the local
+  process list while that command runs.
 - Prefer a separate kubeconfig for onboarding if that reduces credential
   exposure.
 

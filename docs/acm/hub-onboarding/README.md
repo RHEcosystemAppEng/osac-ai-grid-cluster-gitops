@@ -4,16 +4,41 @@ How a cluster becomes a Grid site on v0.3.0-rc.3, under Local membership with AC
 
 ## Installing Argo CD
 
-Argo CD runs on the hub and installs everything else from the GitOps repo, ACM included. Argo syncs from git, so run it from your own fork. Point the fork's Argo sources at itself, once, and push:
+Argo CD runs on the hub and installs everything else from the GitOps repo, ACM included. Argo syncs from git, so run it from your own fork:
 
 ```bash
 git clone https://github.com/<you>/ai-grid-cluster-gitops.git
 cd ai-grid-cluster-gitops
+```
+
+> **Warning:** Audit [cluster-config/cluster-admins.yaml](../../../cluster-config/cluster-admins.yaml)
+> in your fork before bootstrap or enabling `cluster-config` on an existing hub.
+> Every listed username receives OpenShift cluster-admin and Argo CD administrator
+> access on the hub. The supplied file is populated and overrides the empty list
+> in `cluster-config/values.yaml`. Keep only your intended administrators, or set
+> `cluster_admins: []` if no Git-managed administrators are intended.
+
+Commit and push the reviewed list together with your fork's Argo source changes
+before the first bootstrap. For an existing hub, include the reviewed list in the
+revision that enables `cluster-config`; automated reconciliation can grant access
+as soon as that revision is pushed.
+
+Point the fork's Argo sources at itself and push:
+
+```bash
 scripts/set-tenant-repo.sh https://github.com/<you>/ai-grid-cluster-gitops.git main
-git commit -am "Point Argo at this fork" && git push
+git commit -am "Configure fork sources and hub administrators" && git push
 ```
 
 Use your actual fork URL and replace `main` with your deployment branch.
+
+By default `set-tenant-repo.sh` doesn't change the catalog. A fork's hub still deploys models and subscriptions from [ai-grid-cloud/ai-grid-shared-catalog](https://github.com/ai-grid-cloud/ai-grid-shared-catalog), and its provider console commits there. To use your own catalog repository, retarget the second anchor the same way before you push, and create the console's catalog token for that repository:
+
+```bash
+scripts/set-tenant-repo.sh catalog https://github.com/<you>/ai-grid-shared-catalog.git main
+```
+
+`--check` verifies both anchors: every source naming either repository points at the fork's URL, carries a revision, and no source names another copy (`ai-grid-cloud`, another fork, or the old `ai-grid-tenant` name).
 
 Then, as cluster-admin on the hub:
 
@@ -30,15 +55,19 @@ oc create namespace redhat-ai-grid
 oc create namespace redhat-ods-operator
 ```
 
-For all installations, set the pull secrets and run bootstrap:
+For all installations, set the pull secrets and bootstrap a [dedicated hub](#dedicated-hub), the only supported hub:
 
 ```bash
 export RHOAI_QUAY_PULL_SECRET=<base64 of user:password for quay.io/rhoai>
 export RHOAI_STAGE_PULL_SECRET=<base64 of user:password for registry.stage.redhat.io>   # needed for model images pulled through the rhaii mirrors
-./bootstrap.sh
+BOOTSTRAP_PROFILE=dedicated-hub ./bootstrap.sh
 ```
 
-bootstrap.sh installs the openshift-gitops-operator Subscription, waits for the Argo CRDs, sets the Argo CD application controller's resources from apps/gitops-config/manifests/argocd.yaml, and then applies a root ApplicationSet over apps/*/application.yaml. Argo then syncs every app from the fork.
+Without `BOOTSTRAP_PROFILE`, bootstrap.sh installs a hub that is also a site, for development and test only.
+
+The dedicated hub installs its own cert-manager Operator, which can't run beside another one: OLM fails both. If the hub already runs one, bootstrap.sh stops before making any change. To keep the hub's cert-manager, for example the platform's when it also issues the cluster's ingress and API certificates, delete the `- path: apps/cert-manager/application.yaml` line from [bootstrap/dedicated-hub/applicationset.yaml](../../../bootstrap/dedicated-hub/applicationset.yaml) in your fork, commit, push it to the branch the hub tracks and run bootstrap.sh again. It then checks that the hub has a running cert-manager, that `cert-manager-operator` has at most one OperatorGroup and, on a hub where this repository installed cert-manager before, that Argo CD has removed its cert-manager Application.
+
+bootstrap.sh installs the openshift-gitops-operator Subscription, waits for the Argo CRDs, sets the Argo CD application controller's resources from apps/gitops-config/manifests/argocd.yaml, applies the root ApplicationSet, bootstrap/dedicated-hub/applicationset.yaml for the dedicated hub (bootstrap/applicationset.yaml over apps/*/application.yaml without a profile), and adds the GitOps plugin to the OpenShift console's enabled plugins. Argo then syncs every app from the fork.
 
 After `bootstrap.sh` completes, run this manual check. `READY` confirms registration
 prerequisites only; it does not check MultiClusterHub completion or Argo cluster
@@ -52,16 +81,23 @@ Both profiles wait for the hub's Argo cluster registration and its
 `openshiftVersion-major-minor` label before generating ODF, so its operator
 channel matches the hub. ACM and cluster registration start independently.
 
-The root ApplicationSet is the one object Argo does not sync from Git. After a change to bootstrap/applicationset.yaml, or to bootstrap/dedicated-hub/applicationset.yaml on a dedicated hub, apply it again from the revision the hub tracks:
+On a combined hub, the root ApplicationSet is applied during bootstrap. After a change to bootstrap/applicationset.yaml, apply it again from the revision the hub tracks:
 
 ```bash
-oc apply -f bootstrap/applicationset.yaml                 # combined hub
-oc apply -f bootstrap/dedicated-hub/applicationset.yaml   # dedicated hub
+oc apply -f bootstrap/applicationset.yaml
+```
+
+On a dedicated hub, the `dedicated-hub-root` Application syncs bootstrap/dedicated-hub/applicationset.yaml from Git automatically after changes are committed and pushed. If an older installation has no `dedicated-hub-root` Application, apply the updated ApplicationSet once from the revision the hub tracks:
+
+```bash
+oc apply -f bootstrap/dedicated-hub/applicationset.yaml
 ```
 
 Every Application it generates syncs from Git on its own.
 
 Both roots set `preserveResourcesOnDeletion: true`: deleting a root, or removing an app from its generator, removes the Application but leaves its deployed resources running, so clean those up separately. An explicit cascading delete from the Argo UI or API can still delete an Application's unprotected resources.
+
+Next, create the provider console's Secrets and OAuthClient ([Provider console](#provider-console)). Until they exist, the console Application isn't Healthy.
 
 ## Installing ACM
 
@@ -128,15 +164,21 @@ Verify: membership policies Compliant, each member's GridNetwork Active with the
 
 A dedicated hub runs ACM, cert-manager and grid-enrollment, and no Grid or RHOAI workloads. Bootstrap it with the dedicated-hub profile:
 
+First review and commit your [administrator list](../../../cluster-config/cluster-admins.yaml)
+as described [above](#installing-argo-cd); this profile deploys `cluster-config`
+automatically and grants the listed users access on the hub.
+
 ```bash
 BOOTSTRAP_PROFILE=dedicated-hub ./bootstrap.sh
 ```
 
-Its root ApplicationSet, [bootstrap/dedicated-hub/applicationset.yaml](../../../bootstrap/dedicated-hub/applicationset.yaml), syncs acm, acm-models, ai-grid-o11y, ai-grid-policies, ai-grid-spokes, argo-registration, cert-manager, console, external-secrets, gitops-config, grid-bootstrap, keycloak, limitador-redis, maas-db, metallb, odf, rhoai and rhoai-prerequisites. ACM syncs the full [apps/acm/manifests](../../../apps/acm/manifests) — core, observability, search and Submariner — with [apps/odf](../../../apps/odf) supplying the object storage observability needs. The default ApplicationSet skips [apps/cert-manager](../../../apps/cert-manager), because on a combined hub the RHOAI app installs cert-manager.
+Its root ApplicationSet, [bootstrap/dedicated-hub/applicationset.yaml](../../../bootstrap/dedicated-hub/applicationset.yaml), syncs acm, acm-models, ai-grid-o11y, ai-grid-policies, ai-grid-spokes, argo-registration, cert-manager, cluster-config, console, external-secrets, gitops-config, grid-bootstrap, keycloak, limitador-redis, maas-db, metallb, odf, rhoai and rhoai-prerequisites. ACM syncs the full [apps/acm/manifests](../../../apps/acm/manifests) — core, observability, search and Submariner — with [apps/odf](../../../apps/odf) supplying the object storage observability needs. The default ApplicationSet skips [apps/cert-manager](../../../apps/cert-manager), because on a combined hub the RHOAI app installs cert-manager.
+
+[cluster-config](../../../cluster-config) deploys its own ApplicationSet, which waits for ACM cluster registration. On the hub, it loads `cluster-config/cluster-admins.yaml` to populate the `ai-grid-admins` Group and also installs the Submariner gateway-node policy. Together with gitops-config, this grants the listed users cluster-admin and Argo CD admin access.
 
 The root generates all Applications except ODF directly from Git, so ACM and argo-registration can start on a fresh hub without an existing Argo cluster registration. ODF is generated separately once the local-cluster registration carries the openshiftVersion-major-minor label; its operator channel then matches that version. Until registration and the version label are available, ODF is absent and ACM observability may wait for its object storage. Verify that acm and argo-registration exist immediately, then check registration and the version label if odf does not appear. An ApplicationSet success condition alone does not confirm that the expected Applications were generated.
 
-ODF installs into openshift-storage, which OLM allows only one OperatorGroup. The ODF app creates that group and never prunes it. On a hub that already has one there, for example from an LVMS install, label the local-cluster ManagedCluster ai-grid/odf-operatorgroup=existing so ODF uses it instead.
+ODF installs into openshift-storage, which OLM allows only one OperatorGroup. The ODF app creates that group and never prunes it. On a hub that already has one there, for example from an LVMS install, label the local-cluster ManagedCluster ai-grid/odf-operatorgroup=existing so ODF uses it instead. Label it as soon as `local-cluster` registers, before the odf Application is generated: once ODF creates its own group, openshift-storage holds two, and OLM stops installing and upgrading every operator there, LVMS included. Check with `oc -n openshift-storage get operatorgroup`: one group.
 
 [apps/argo-registration](../../../apps/argo-registration) registers every cluster in global with Argo CD, which on a combined hub acm-models does, so the default ApplicationSet skips it. The rhoai app installs RHOAI and the role's Grid gateways on each AI Grid site, as [apps/ai-grid-spokes](../../../apps/ai-grid-spokes) selects them by label and role.
 

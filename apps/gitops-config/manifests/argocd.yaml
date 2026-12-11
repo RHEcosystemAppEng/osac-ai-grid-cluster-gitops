@@ -1380,6 +1380,80 @@ spec:
         hs.status = "Progressing"
         hs.message = message
         return hs
+    - group: k8s.keycloak.org
+      kind: KeycloakRealmImport
+      check: |
+        hs = {}
+        hs.status = "Progressing"
+        hs.message = "Waiting for the realm import to start"
+        if obj.status ~= nil and obj.status.conditions ~= nil then
+          local conditionPresent = function(name)
+            for _, condition in ipairs(obj.status.conditions) do
+              if condition.type == name then
+                return condition.status == "True" or condition.status == true
+              end
+            end
+            return false
+          end
+          if conditionPresent("Done") then
+            hs.status = "Healthy"
+            hs.message = "Import Job completed"
+          elseif conditionPresent("HasErrors") then
+            for _, condition in ipairs(obj.status.conditions) do
+              if condition.type == "HasErrors" and condition.message ~= nil and condition.message ~= "" then
+                hs.message = condition.message
+                break
+              end
+            end
+            -- The operator reports these while it waits for the Keycloak
+            -- StatefulSet, and a failed import Job while it retries; only
+            -- unrecoverable errors count as degraded.
+            local progressingMessages = {
+              "No existing Deployment found",
+              "Deployment not yet ready",
+              "Keycloak Deployment not found",
+              "Import Job failed"
+            }
+            for _, progressing in ipairs(progressingMessages) do
+              if string.find(hs.message, progressing, 1, true) ~= nil then
+                return hs
+              end
+            end
+            hs.status = "Degraded"
+          end
+        end
+        return hs
+    - group: observability.openshift.io
+      kind: UIPlugin
+      check: |
+        hs = {}
+        if obj.status == nil or obj.status.conditions == nil then
+          hs.status = "Progressing"
+          hs.message = "Waiting for UIPlugin status"
+          return hs
+        end
+        local available = nil
+        local degraded = nil
+        for _, condition in ipairs(obj.status.conditions) do
+          if condition.type == "Available" then
+            available = condition.status == "True"
+          elseif condition.type == "Degraded" then
+            degraded = condition.status == "True"
+          end
+        end
+        if degraded == true or available == false then
+          hs.status = "Degraded"
+          hs.message = "UIPlugin is not available"
+          return hs
+        end
+        if available == true then
+          hs.status = "Healthy"
+          hs.message = "UIPlugin is available"
+          return hs
+        end
+        hs.status = "Progressing"
+        hs.message = "Waiting for the UIPlugin to become available"
+        return hs
     - group: gateway.networking.k8s.io
       kind: Gateway
       check: |

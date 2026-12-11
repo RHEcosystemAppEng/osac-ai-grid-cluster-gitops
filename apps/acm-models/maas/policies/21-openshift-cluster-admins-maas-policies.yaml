@@ -6,8 +6,8 @@ apiVersion: maas.opendatahub.io/v1alpha1
 kind: MaaSSubscription
 metadata:
   annotations:
-    argocd.argoproj.io/sync-wave: '4'
-    maas.opendatahub.io/retain-api-keys-on-delete: 'true'
+    argocd.argoproj.io/sync-wave: "4"
+    maas.opendatahub.io/retain-api-keys-on-delete: "true"
     openshift.io/display-name: openshift-cluster-admins
     ai-grid.lab/purpose: rh-ai-portal-openshift-oauth
   name: openshift-cluster-admins
@@ -16,11 +16,16 @@ spec:
   organization:
     id: shared
   modelRefs:
-  - name: dec
+  - name: facebook-opt-125m
     namespace: models-as-a-service
     tokenRateLimits:
     - limit: 1000
-      window: 1h
+      window: 1m
+      window: 1m
+      window: 1m
+      window: 1m
+      window: 1m
+      window: 1m
   owner:
     groups:
     - name: system:cluster-admins
@@ -30,14 +35,14 @@ apiVersion: maas.opendatahub.io/v1alpha1
 kind: MaaSAuthPolicy
 metadata:
   annotations:
-    argocd.argoproj.io/sync-wave: '4'
+    argocd.argoproj.io/sync-wave: "4"
     openshift.io/description: Auth policy for OpenShift rh-ai portal cluster-admins (kubeadmin)
     ai-grid.lab/purpose: rh-ai-portal-openshift-oauth
   name: openshift-cluster-admins
   namespace: models-as-a-service
 spec:
   modelRefs:
-  - name: dec
+  - name: facebook-opt-125m
     namespace: models-as-a-service
   subjects:
     groups:

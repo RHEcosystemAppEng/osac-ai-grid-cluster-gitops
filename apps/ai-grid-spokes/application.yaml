@@ -11,8 +11,8 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
-    targetRevision: main
+    repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
+    targetRevision: lab/workerbm1-dedicated-hub
     path: apps/ai-grid-spokes/manifests
   destination:
     server: https://kubernetes.default.svc

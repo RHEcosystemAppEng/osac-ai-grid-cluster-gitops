@@ -14,7 +14,7 @@ spec:
     uri: hf://facebook/opt-125m
     # Name needs to match ExternalModel target model name
     name: facebook-opt-125m
-  replicas: 3
+  replicas: 1
   router:
     scheduler:
       template:
@@ -41,6 +41,8 @@ spec:
             mountPath: /kv-cache/kv/model-cache/models
             subPath: models
       - name: main
+        # Lab override: RHAI vllm-cpu needs registry.stage; use upstream CPU image.
+        image: docker.io/vllm/vllm-openai-cpu:latest-x86_64
         # opt-125m is a base model without a chat template, so vLLM refuses /v1/chat/completions
         # (HTTP 400). vLLM loads a bare template name from the chat templates it bundles; ChatML is
         # its own example. A name needs no shell quoting in the preset's launcher, which evals its

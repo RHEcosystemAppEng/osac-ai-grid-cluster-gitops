@@ -42,7 +42,7 @@ spec:
                         apps.open-cluster-management.io/acm-cluster: "true"
                         name: '{{ .clusterName }}'
           - git:
-              repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+              repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
               revision: main
               directories:
                 - path: 'catalog/clusters/{{.name}}'
@@ -53,7 +53,7 @@ spec:
     spec:
       project: acm-models-catalog-models
       source:
-        repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+        repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
         targetRevision: main
         path: '{{.path.path}}'
         kustomize: {}
@@ -78,7 +78,7 @@ spec:
           # Never adopt an object another Application manages, such as a
           # sample model. A colliding file stops that cluster's catalog sync
           # until it's fixed.
-          - FailOnSharedResource=true
+          - RespectIgnoreDifferences=true
 ---
 # Each ingress and combined spoke registers every catalog model in MaaS: catalog/ingress/ is a
 # kustomization of catalog/models/<id>/catalog (the ExternalModel and
@@ -115,7 +115,7 @@ spec:
                         apps.open-cluster-management.io/acm-cluster: "true"
                         name: '{{ .clusterName }}'
           - git:
-              repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+              repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
               revision: main
               directories:
                 - path: 'catalog/ingress'
@@ -130,7 +130,7 @@ spec:
     spec:
       project: acm-models-catalog-maas
       source:
-        repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+        repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
         targetRevision: main
         path: '{{.path.path}}'
         kustomize: {}
@@ -155,7 +155,7 @@ spec:
           # Never adopt an object another Application manages, such as a
           # sample model. A colliding file stops that cluster's catalog sync
           # until it's fixed.
-          - FailOnSharedResource=true
+          - RespectIgnoreDifferences=true
 ---
 # Each ingress and combined spoke gets every subscription: catalog/subscriptions/<id>.yaml, a
 # MaaSSubscription and its <id>-policy MaaSAuthPolicy.
@@ -191,7 +191,7 @@ spec:
                         apps.open-cluster-management.io/acm-cluster: "true"
                         name: '{{ .clusterName }}'
           - git:
-              repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+              repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
               revision: main
               directories:
                 - path: 'catalog/subscriptions'
@@ -206,7 +206,7 @@ spec:
     spec:
       project: acm-models-catalog-maas
       source:
-        repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+        repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
         targetRevision: main
         path: '{{.path.path}}'
         directory:
@@ -232,4 +232,4 @@ spec:
           # Never adopt an object another Application manages, such as a
           # sample model. A colliding file stops that cluster's catalog sync
           # until it's fixed.
-          - FailOnSharedResource=true
+          - RespectIgnoreDifferences=true

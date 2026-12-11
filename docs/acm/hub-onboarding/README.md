@@ -32,7 +32,13 @@ git commit -am "Configure fork sources and hub administrators" && git push
 
 Use your actual fork URL and replace `main` with your deployment branch.
 
-`set-tenant-repo.sh` doesn't change the catalog. A fork's hub still deploys models and subscriptions from [ai-grid-cloud/ai-grid-shared-catalog](https://github.com/ai-grid-cloud/ai-grid-shared-catalog), and its provider console commits there. To use your own catalog repository, replace that URL in [apps/acm-models/hub/catalog-03-appprojects.yaml](../../../apps/acm-models/hub/catalog-03-appprojects.yaml), [apps/acm-models/hub/catalog-04-applicationsets.yaml](../../../apps/acm-models/hub/catalog-04-applicationsets.yaml) and `backend.git.url` in [apps/console/application.yaml](../../../apps/console/application.yaml) before you push, and create the console's catalog token for that repository.
+By default `set-tenant-repo.sh` doesn't change the catalog. A fork's hub still deploys models and subscriptions from [ai-grid-cloud/ai-grid-shared-catalog](https://github.com/ai-grid-cloud/ai-grid-shared-catalog), and its provider console commits there. To use your own catalog repository, retarget the second anchor the same way before you push, and create the console's catalog token for that repository:
+
+```bash
+scripts/set-tenant-repo.sh catalog https://github.com/<you>/ai-grid-shared-catalog.git main
+```
+
+`--check` verifies both anchors: every source naming either repository points at the fork's URL, carries a revision, and no source names another copy (`ai-grid-cloud`, another fork, or the old `ai-grid-tenant` name).
 
 Then, as cluster-admin on the hub:
 

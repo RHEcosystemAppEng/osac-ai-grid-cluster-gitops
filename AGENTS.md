@@ -26,6 +26,10 @@ would otherwise violate the no-environment-specific-values rule in this
 repository must carry that annotation so lab deviations are greppable and
 reviewable as a set; production-facing manifests never use it.
 
+Argo source retargets — for this repository or the shared catalog — go
+through `scripts/set-tenant-repo.sh`, never by hand; its `--check` mode pins
+both anchors and rejects any source naming another copy of either.
+
 When a change begins managing a new custom resource kind, inspect its CRD status schema and, where available, read-only
 examples on the authorized hub or a discovered spoke. Policy-embedded `objectDefinition` resources and resources rendered
 by remote charts count as managed. Add a Lua health check to `apps/gitops-config/manifests/argocd.yaml` for every

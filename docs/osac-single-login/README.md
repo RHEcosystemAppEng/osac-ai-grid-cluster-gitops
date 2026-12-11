@@ -174,9 +174,12 @@ realm, not `saas`.
 - Realm import: `examples/osac-realm.json` sets `organizationsEnabled: true`.
   Create the Keycloak Organizations (Grid Tenant 1/2 on the lab) in that realm
   after import; the realm JSON does not mint live org UUIDs for you.
-- `maas-osac` carries a hardcoded `org_id` claim for the lab's primary tenant
-  demo. Keep it equal to the Keycloak Organization id in `osac` (on the lab,
-  Grid Tenant 1), and re-point the mapper when orgs are recreated.
+- `maas-osac` carries a hardcoded `org_id` claim. The example realm points it
+  at the example organization id `42c3e46f-…` (the same tenant the example
+  `20-tenant-42c3e46f-…` MaaS policies subscribe), so a fresh install is
+  self-consistent. On the lab, re-point the mapper at the live Grid Tenant 1
+  organization (see `AGENTS.md` for the `ai-grid.lab/` convention) whenever
+  orgs are recreated.
 - The console backend Keycloak (`ai-grid-backend-keycloak`) must target the
   same `osac` issuer that holds those orgs (the OSAC management Keycloak or
   the hub stand-in).

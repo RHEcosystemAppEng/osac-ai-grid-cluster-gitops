@@ -5,7 +5,7 @@
 # Usage:
 #   export KUBECONFIG=<hub-kubeconfig>
 #   OUT=<path>/hub-perses-ca.crt ./docs/lab/manifests/export-perses-ca.sh
-set -euo pipefail
+set -Eeuo pipefail
 
 NS=${PERSES_NAMESPACE:-openshift-cluster-observability-operator}
 SECRET=${PERSES_TLS_SECRET:-perses}

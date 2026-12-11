@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Apply Perses Route and merge destinationCACertificate from the Service CA.
 # Optional: ROUTE_HOST=<fqdn> to set spec.host after apply.
-set -euo pipefail
+set -Eeuo pipefail
 
 NS=${PERSES_NAMESPACE:-openshift-cluster-observability-operator}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)

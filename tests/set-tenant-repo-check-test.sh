@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercises scripts/set-tenant-repo.sh --check on a throwaway tree (no cluster, no git).
-set -euo pipefail
+set -Eeuo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FORK=https://github.com/example/ai-grid-cluster-gitops.git
 UPSTREAM=https://github.com/ai-grid-cloud/ai-grid-cluster-gitops.git

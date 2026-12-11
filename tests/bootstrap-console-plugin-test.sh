@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercises bootstrap.sh's add_console_plugin against a stub oc (no cluster).
-set -euo pipefail
+set -Eeuo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir -p "$T/bin"
 sed -n '/^add_console_plugin() {/,/^}/p' "$HERE/../bootstrap.sh" > "$T/fn.sh"
 [ -s "$T/fn.sh" ] || { echo "add_console_plugin not found in bootstrap.sh" >&2; exit 1; }

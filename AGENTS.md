@@ -18,6 +18,14 @@ or untracked `kubectl apply` changes. Configuration must be repeatable across an
 placement and discovery flows and no hard-coded cluster names, contexts, endpoints, node names, or environment-specific
 values. Use documented, parameterized scripts for unavoidable runtime inputs.
 
+Lab-scoped, environment-specific values (the `lab/workerbm1-dedicated-hub` Argo
+`targetRevision`, `*.workerbm1.example.com` route hosts, the live tenant org
+UUIDs in `apps/acm-models/maas/policies/`) carry an `ai-grid.lab/` annotation
+(`purpose` or `org-retarget`) naming what the value is for. Every manifest that
+would otherwise violate the no-environment-specific-values rule in this
+repository must carry that annotation so lab deviations are greppable and
+reviewable as a set; production-facing manifests never use it.
+
 When a change begins managing a new custom resource kind, inspect its CRD status schema and, where available, read-only
 examples on the authorized hub or a discovered spoke. Policy-embedded `objectDefinition` resources and resources rendered
 by remote charts count as managed. Add a Lua health check to `apps/gitops-config/manifests/argocd.yaml` for every

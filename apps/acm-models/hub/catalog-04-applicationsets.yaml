@@ -75,9 +75,11 @@ spec:
             maxDuration: 10m
         syncOptions:
           - SkipDryRunOnMissingResource=true
-          # Never adopt an object another Application manages, such as a
-          # sample model. A colliding file stops that cluster's catalog sync
-          # until it's fixed.
+          # This ApplicationSet registers every model, so its files can also
+          # declare fields another Application manages (for example a sample
+          # model). RespectIgnoreDifferences makes Argo apply those files
+          # while leaving the shared fields under the owning Application's
+          # control, instead of erroring on the first collision.
           - RespectIgnoreDifferences=true
 ---
 # Each ingress and combined spoke registers every catalog model in MaaS: catalog/ingress/ is a
@@ -152,9 +154,11 @@ spec:
             maxDuration: 10m
         syncOptions:
           - SkipDryRunOnMissingResource=true
-          # Never adopt an object another Application manages, such as a
-          # sample model. A colliding file stops that cluster's catalog sync
-          # until it's fixed.
+          # This ApplicationSet registers every model, so its files can also
+          # declare fields another Application manages (for example a sample
+          # model). RespectIgnoreDifferences makes Argo apply those files
+          # while leaving the shared fields under the owning Application's
+          # control, instead of erroring on the first collision.
           - RespectIgnoreDifferences=true
 ---
 # Each ingress and combined spoke gets every subscription: catalog/subscriptions/<id>.yaml, a
@@ -229,7 +233,9 @@ spec:
             maxDuration: 10m
         syncOptions:
           - SkipDryRunOnMissingResource=true
-          # Never adopt an object another Application manages, such as a
-          # sample model. A colliding file stops that cluster's catalog sync
-          # until it's fixed.
+          # This ApplicationSet registers every model, so its files can also
+          # declare fields another Application manages (for example a sample
+          # model). RespectIgnoreDifferences makes Argo apply those files
+          # while leaving the shared fields under the owning Application's
+          # control, instead of erroring on the first collision.
           - RespectIgnoreDifferences=true

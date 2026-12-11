@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercises bootstrap.sh's check_platform_cert_manager against a stub oc (no cluster). It runs on a
 # dedicated hub whose root doesn't install apps/cert-manager, so the hub must bring its own.
-set -euo pipefail
+set -Eeuo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir -p "$T/bin"
 sed -n '/^check_platform_cert_manager() {/,/^}/p' "$HERE/../bootstrap.sh" > "$T/fn.sh"
 [ -s "$T/fn.sh" ] || { echo "check_platform_cert_manager not found in bootstrap.sh" >&2; exit 1; }

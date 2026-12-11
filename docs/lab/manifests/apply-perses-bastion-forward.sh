@@ -9,7 +9,7 @@
 #
 # Optional: LISTEN_PORT (default 18443), UPSTREAM_PORT (default 443),
 #           ENV_FILE, UNIT_DST.
-set -euo pipefail
+set -Eeuo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 ENV_FILE=${ENV_FILE:-/etc/ai-grid/perses-bastion-forward.env}

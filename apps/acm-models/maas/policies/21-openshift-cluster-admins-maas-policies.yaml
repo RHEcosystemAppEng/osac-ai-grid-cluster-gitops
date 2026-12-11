@@ -21,11 +21,6 @@ spec:
     tokenRateLimits:
     - limit: 1000
       window: 1m
-      window: 1m
-      window: 1m
-      window: 1m
-      window: 1m
-      window: 1m
   owner:
     groups:
     - name: system:cluster-admins

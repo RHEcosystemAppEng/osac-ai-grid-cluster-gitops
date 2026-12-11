@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercises bootstrap.sh's check_no_other_cert_manager against a stub oc (no cluster).
-set -euo pipefail
+set -Eeuo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir -p "$T/bin"
 sed -n '/^check_no_other_cert_manager() {/,/^}/p' "$HERE/../bootstrap.sh" > "$T/fn.sh"
 [ -s "$T/fn.sh" ] || { echo "check_no_other_cert_manager not found in bootstrap.sh" >&2; exit 1; }

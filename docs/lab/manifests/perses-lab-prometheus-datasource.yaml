@@ -1,0 +1,27 @@
+# Lab override: Perses Prometheus datasource for console Monitoring smoke.
+# Upstream ai-grid-o11y points this at ACM rbac-query-proxy (needs MCO).
+# Until MCO/ODF land, point at the hub's thanos-querier instead.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDatasource
+metadata:
+  name: cluster-prometheus-datasource
+  namespace: redhat-ods-monitoring
+  labels:
+    ai-grid.lab/source: lab-perses-enable
+spec:
+  client:
+    tls:
+      caCert:
+        certPath: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+        type: file
+      enable: true
+  config:
+    default: true
+    plugin:
+      kind: PrometheusDatasource
+      spec:
+        proxy:
+          kind: HTTPProxy
+          spec:
+            url: https://thanos-querier.openshift-monitoring.svc.cluster.local:9091
+        scrapeInterval: 30s

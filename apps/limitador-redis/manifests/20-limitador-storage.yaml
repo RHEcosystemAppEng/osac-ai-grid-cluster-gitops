@@ -7,6 +7,13 @@ metadata:
     argocd.argoproj.io/sync-wave: "5"
     argocd.argoproj.io/sync-options: SkipPrune=true
 spec:
+  resourceRequirements:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
   storage:
     redis:
       configSecretRef:

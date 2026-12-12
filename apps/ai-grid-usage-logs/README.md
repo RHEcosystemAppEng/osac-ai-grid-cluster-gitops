@@ -33,6 +33,7 @@ What this app adds is what that one lacks:
 | `manifests/30-rbac-provision-usage-logs-tokens.yaml` | The identity both token-provisioning Jobs run as: minting tokens for the two `apps/ai-grid-o11y` ServiceAccounts, reading the store Route, and writing the credentials in `ai-grid-policies`. |
 | `manifests/31-job-provision-usage-logs-writer-token.yaml` | Mints the writer token. |
 | `manifests/32-job-provision-usage-logs-reader-token.yaml` | Mints the reader token and records the query endpoint. |
+| `manifests/40-spoke-usage-gateway-proxy.yaml` | Spoke stand-in for Service `usage-gateway-http`: Perses GETs use the reader token; stock `usage-logs` collector OTLP POSTs use the writer token (`hub-usage-logs-auth`). Both remap `/application` → hub `/infrastructure`. |
 
 The ingest endpoint is an ACM hub template rather than a literal, because it is
 the hub's own Route host and differs per fleet. `helm lookup` cannot supply it:

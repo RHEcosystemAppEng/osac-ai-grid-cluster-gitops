@@ -8,6 +8,90 @@ case "$profile" in
   ""|dedicated-hub) ;;
   *) echo "ERROR: unknown BOOTSTRAP_PROFILE ${profile}." >&2; exit 1 ;;
 esac
+# The dedicated-hub root installs cert-manager from apps/cert-manager, with its own
+# OperatorGroup in cert-manager-operator. OLM can't install into a namespace with two
+# OperatorGroups, so on a hub that already runs cert-manager both the platform's and
+# the library's stop being managed. Refuse before any write. Only the library's own
+# OperatorGroup, tracked by Argo CD's cert-manager Application, is allowed, so a rerun
+# passes. The platform's CLI install uses the same name, so the name alone isn't enough.
+check_no_other_cert_manager() {
+  local ogs csvs other="" og label tracking ns csv copied library=false
+  if ! ogs=$(oc get operatorgroups.operators.coreos.com -n cert-manager-operator \
+      -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.labels.app\.kubernetes\.io/instance}{"|"}{.metadata.annotations.argocd\.argoproj\.io/tracking-id}{"\n"}{end}') ||
+    ! csvs=$(oc get clusterserviceversions.operators.coreos.com -A \
+      -o jsonpath='{range .items[*]}{.metadata.namespace}{"|"}{.metadata.name}{"|"}{.metadata.labels.olm\.copiedFrom}{"\n"}{end}'); then
+    echo "ERROR: can't read OperatorGroups and ClusterServiceVersions to check for an existing cert-manager (oc's error is above). Log in as cluster-admin and run it again; nothing was changed." >&2
+    return 1
+  fi
+  while IFS='|' read -r og label tracking; do
+    [ -n "$og" ] || continue
+    if [ "$og" = openshift-cert-manager-operator ] && { [ "$label" = cert-manager ] || [ "${tracking%%:*}" = cert-manager ]; }; then
+      library=true
+    else
+      other="OperatorGroup cert-manager-operator/${og}"
+    fi
+  done <<<"$ogs"
+  if [ -z "$other" ] && [ "$library" = false ]; then
+    while IFS='|' read -r ns csv copied; do
+      case "$csv" in cert-manager-operator.*) [ -n "$copied" ] || { other="ClusterServiceVersion ${ns}/${csv}"; break; } ;; esac
+    done <<<"$csvs"
+  fi
+  if [ -n "$other" ]; then
+    echo "ERROR: this hub already runs cert-manager (${other}). The dedicated-hub root installs its own, and OLM fails both. To keep the hub's cert-manager, delete the line '- path: apps/cert-manager/application.yaml' from bootstrap/dedicated-hub/applicationset.yaml in your fork, commit and push it to the branch the hub tracks, and run this again. Nothing was changed." >&2
+    return 1
+  fi
+}
+# A fork whose dedicated-hub root leaves out apps/cert-manager uses the hub's own cert-manager,
+# such as the platform's, which can also issue the cluster's ingress and API certificates.
+# grid-bootstrap still needs a running one, and OLM at most one OperatorGroup in its namespace.
+# On a hub where this repository installed cert-manager before, its Argo CD Application recreates
+# what it installed until Argo removes it, which it does once the root change is pushed.
+check_platform_cert_manager() {
+  local crd ready argo app="" ogs og label tracking names="" count=0 library="" hint
+  if ! crd=$(oc get customresourcedefinitions.apiextensions.k8s.io certificates.cert-manager.io --ignore-not-found -o name) ||
+    ! ready=$(oc get deployments -A -l app.kubernetes.io/name=cert-manager -o jsonpath='{range .items[*]}{.status.readyReplicas}{"\n"}{end}') ||
+    ! argo=$(oc get customresourcedefinitions.apiextensions.k8s.io applications.argoproj.io --ignore-not-found -o name) ||
+    { [ -n "$argo" ] && ! app=$(oc get applications.argoproj.io cert-manager -n openshift-gitops --ignore-not-found -o name); } ||
+    ! ogs=$(oc get operatorgroups.operators.coreos.com -n cert-manager-operator \
+      -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.labels.app\.kubernetes\.io/instance}{"|"}{.metadata.annotations.argocd\.argoproj\.io/tracking-id}{"\n"}{end}'); then
+    echo "ERROR: can't read cert-manager's CRD, Deployments and OperatorGroups or the Argo CD cert-manager Application (oc's error is above). Log in as cluster-admin and run it again; nothing was changed." >&2
+    return 1
+  fi
+  if [ -z "$crd" ]; then
+    echo "ERROR: bootstrap/dedicated-hub/applicationset.yaml doesn't install cert-manager, and this hub has no cert-manager (no certificates.cert-manager.io CRD). Restore its apps/cert-manager/application.yaml line, or install the cert-manager Operator. Nothing was changed." >&2
+    return 1
+  fi
+  if ! grep -qE '^[1-9]' <<<"$ready"; then
+    echo "ERROR: bootstrap/dedicated-hub/applicationset.yaml doesn't install cert-manager, and this hub has its CRDs but no cert-manager controller ready (no ready Deployment labelled app.kubernetes.io/name=cert-manager). Restore its apps/cert-manager/application.yaml line, or install the cert-manager Operator. Nothing was changed." >&2
+    return 1
+  fi
+  if [ -n "$app" ]; then
+    echo "ERROR: Application openshift-gitops/cert-manager still exists, so Argo CD keeps installing this repository's cert-manager. Push the root change to the branch the hub tracks, wait until Argo CD removes that Application, and run this again. Nothing was changed." >&2
+    return 1
+  fi
+  while IFS='|' read -r og label tracking; do
+    [ -n "$og" ] || continue
+    count=$((count + 1)); names="${names:+${names}, }cert-manager-operator/${og}"
+    if [ "$label" = cert-manager ] || [ "${tracking%%:*}" = cert-manager ]; then library="cert-manager-operator/${og}"; fi
+  done <<<"$ogs"
+  if [ "$count" -gt 1 ]; then
+    hint=""
+    [ -z "$library" ] || hint=" Delete OperatorGroup ${library}, which this repository's cert-manager Application created, and run this again."
+    echo "ERROR: cert-manager-operator has ${count} OperatorGroups (${names}); OLM needs exactly one.${hint} Nothing was changed." >&2
+    return 1
+  fi
+}
+if [ "$profile" = dedicated-hub ]; then
+  root=bootstrap/dedicated-hub/applicationset.yaml
+  [ -r "$root" ] || { echo "ERROR: can't read ${root}; run bootstrap.sh from the repository's top directory. Nothing was changed." >&2; exit 1; }
+  # Any uncommented mention counts as installing cert-manager, so an unusual spelling fails safe.
+  if grep -qE '^[^#]*apps/cert-manager/application\.yaml' "$root"; then
+    check_no_other_cert_manager
+  else
+    check_platform_cert_manager
+  fi
+fi
+
 oc apply -f bootstrap/namespace.yaml
 oc apply -f bootstrap/gitops-operator-group.yaml
 oc apply -f bootstrap/openshift-gitops-sub.yaml
@@ -106,7 +190,18 @@ wait_for_argocd_controller_resources
 
 oc apply -f "bootstrap/${profile:+${profile}/}applicationset.yaml"
 oc apply -f bootstrap/openshift-gitops-admin.yaml
-oc patch consoles.operator.openshift.io cluster --patch '{ "spec": { "plugins": ["gitops-plugin"] } }' --type=merge
+# Add the GitOps console plugin to the ones already enabled; a merge patch would replace the list.
+add_console_plugin() {
+  local plugin="$1" enabled
+  enabled=$(oc get consoles.operator.openshift.io cluster -o jsonpath='{.spec.plugins[*]}') || return 1
+  case " ${enabled} " in *" ${plugin} "*) return 0 ;; esac
+  if [ -z "$enabled" ]; then
+    oc patch consoles.operator.openshift.io cluster --type=json -p "[{\"op\":\"add\",\"path\":\"/spec/plugins\",\"value\":[\"${plugin}\"]}]"
+  else
+    oc patch consoles.operator.openshift.io cluster --type=json -p "[{\"op\":\"add\",\"path\":\"/spec/plugins/-\",\"value\":\"${plugin}\"}]"
+  fi
+}
+add_console_plugin gitops-plugin
 
 # Seed only the hub-side Quay credential. The rhoai-prerequisites ACM app
 # distributes the registry mirror and pull secret to every managed cluster.

@@ -53,6 +53,7 @@ find . -path './.git' -prune -o -type f -name '*.yaml' -print0 |
 cat > "$external" <<'EOF'
 admissionregistration.k8s.io	ValidatingAdmissionPolicy
 admissionregistration.k8s.io	ValidatingAdmissionPolicyBinding
+apiextensions.k8s.io	CustomResourceDefinition
 dscinitialization.opendatahub.io	DSCInitialization
 gateway.networking.k8s.io	GatewayClass
 grid.praxis.fast	GridNetwork
@@ -92,7 +93,9 @@ sort -u "$configured_raw" > "$configured"
 # Policy uses Argo CD's built-in compliance health check (verified against live
 # Application resource health). GridSite is intentionally omitted because site
 # discovery and enrollment can remain Pending independently of GitOps. The other
-# entries are declarative resources whose current CRDs expose no operand status.
+# entries are declarative resources whose current CRDs expose no operand status:
+# OdhDashboardConfig's CRD defines no status subresource at all, so there is
+# nothing to gate or inspect.
 cat > "$allowlisted" <<'EOF'
 admissionregistration.k8s.io	ValidatingAdmissionPolicy
 admissionregistration.k8s.io	ValidatingAdmissionPolicyBinding
@@ -104,6 +107,7 @@ metallb.io	L2Advertisement
 metallb.io	MetalLB
 monitoring.coreos.com	ServiceMonitor
 monitoring.rhobs	ScrapeConfig
+opendatahub.io	OdhDashboardConfig
 policy.open-cluster-management.io	PlacementBinding
 policy.open-cluster-management.io	Policy
 submariner.io	Broker

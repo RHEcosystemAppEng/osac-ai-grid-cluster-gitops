@@ -9,8 +9,8 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
-    targetRevision: main
+    repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
+    targetRevision: lab/workerbm1-dedicated-hub
     path: bootstrap/dedicated-hub
     directory:
       include: applicationset.yaml
@@ -27,3 +27,6 @@ spec:
         duration: 30s
         factor: 2
         maxDuration: 10m
+    syncOptions:
+      # ApplicationSet updates fail client-side apply with resourceVersion 0.
+      - ServerSideApply=true

@@ -27,10 +27,15 @@ spec:
                 method: GET
               - endpointPattern: "/loki/api/v1/label/([a-zA-Z0-9_-]+)/values"
                 method: GET
+            # Bearer token for usage-logs-reader (infrastructure get). Minted by
+            # apps/ai-grid-usage-logs reader-token Job into this Secret.
             secret: usage-logs-all-secret
   client:
+    # Prefer the reader ServiceAccount Secret for the shared admin Usage view.
+    # COO Perses may still forward the caller's hub token regardless; keep
+    # ai-grid-provider-admins / admins on usage-logs-infrastructure-reader.
     kubernetesAuth:
-      enable: true
+      enable: false
     tls:
       enable: true
       caCert:

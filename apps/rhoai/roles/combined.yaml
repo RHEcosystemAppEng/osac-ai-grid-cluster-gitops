@@ -9,6 +9,18 @@ dependencies:
           - openshift-service-ca.crt
           - home-keycloak-ca
 
+# MaaS Usage tab: DSCI metrics retention/replicas (size kept at chart 20Gi to
+# avoid recreating an existing PVC). UWM + observabilityDashboard come from
+# apps/rhoai/hub/02-ingress-clusters-policy.yaml.
+services:
+  monitoring:
+    dsci:
+      metrics:
+        replicas: 1
+        storage:
+          retention: 7d
+          size: 20Gi
+
 components:
   kserve:
     gateway:

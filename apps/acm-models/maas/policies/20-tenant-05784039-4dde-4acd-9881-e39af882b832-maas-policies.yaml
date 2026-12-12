@@ -1,0 +1,43 @@
+apiVersion: maas.opendatahub.io/v1alpha1
+kind: MaaSSubscription
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+    maas.opendatahub.io/retain-api-keys-on-delete: "true"
+    openshift.io/display-name: tenant-05784039-4dde-4acd-9881-e39af882b832-bob
+    ai-grid.lab/org-retarget: osac-grid-tenant-2
+  name: tenant-05784039-4dde-4acd-9881-e39af882b832-bob
+  namespace: models-as-a-service
+spec:
+  organization:
+    id: 05784039-4dde-4acd-9881-e39af882b832
+  modelRefs:
+  - name: facebook-opt-125m
+    namespace: models-as-a-service
+    tokenRateLimits:
+      - limit: 1000
+        window: 1m
+  owner:
+    groups:
+    - name: 05784039-4dde-4acd-9881-e39af882b832/ai-grid-bob
+    # Lab: kubeadmin / OpenShift OAuth on rh-ai portal
+    - name: system:cluster-admins
+  priority: 0
+---
+apiVersion: maas.opendatahub.io/v1alpha1
+kind: MaaSAuthPolicy
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+    openshift.io/description: Auth policy for OSAC Grid Tenant 2 bob group
+    ai-grid.lab/org-retarget: osac-grid-tenant-2
+  name: tenant-05784039-4dde-4acd-9881-e39af882b832-bob
+  namespace: models-as-a-service
+spec:
+  modelRefs:
+  - name: facebook-opt-125m
+    namespace: models-as-a-service
+  subjects:
+    groups:
+    - name: 05784039-4dde-4acd-9881-e39af882b832/ai-grid-bob
+    - name: system:cluster-admins

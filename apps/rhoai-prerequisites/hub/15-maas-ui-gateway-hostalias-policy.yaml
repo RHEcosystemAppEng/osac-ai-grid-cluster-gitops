@@ -1,0 +1,38 @@
+# maas-ui discovers https://maas.apps.<cluster>/maas-api from /v1/tenants, but
+# cluster DNS for *.apps points at the OpenShift router (not the MaaS MetalLB VIP).
+# Without a hostAlias, TLS to the VIP uses a bare IP (no SNI) and the portal BFF
+# returns 500 → "Unable to load page". Pin the gateway hostname to the VIP.
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: rhoai-maas-ui-gateway-hostalias
+  namespace: rhoai-prerequisites
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  remediationAction: enforce
+  disabled: false
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: rhoai-maas-ui-gateway-hostalias
+        spec:
+          remediationAction: enforce
+          severity: high
+          object-templates:
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: apps/v1
+                kind: Deployment
+                metadata:
+                  name: maas-ui
+                  namespace: redhat-ods-applications
+                spec:
+                  template:
+                    spec:
+                      hostAliases:
+                        - ip: 192.168.122.220
+                          hostnames:
+                            - maas.apps.sno-02.workerbm1.example.com

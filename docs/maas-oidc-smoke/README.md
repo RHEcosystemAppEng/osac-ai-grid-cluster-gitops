@@ -67,6 +67,15 @@ after a response, the probe retries up to `RATE_LIMIT_PROBE_ATTEMPTS` times.
 The test is skipped when the dynamically sized prompt would exceed
 `RATE_LIMIT_MAX_PROMPT_TOKENS`, avoiding an unsafe request payload.
 
+With several subscriptions for a user, the key binds to the one MaaS selects,
+which may cover a model that isn't running anywhere. Set `SUBSCRIPTION` to the
+subscription to test (its `subscription_id_header` in the
+`GET /v1/subscriptions` output):
+
+```sh
+SUBSCRIPTION='<subscription>' docs/maas-oidc-smoke/scripts/maas-oidc-smoke.sh alice
+```
+
 The result lists every skipped stage. For alice and bob, inference is required:
 a run that skips it fails instead of reporting a pass. Carol checks inventory
 only. Set `REQUIRE_INFERENCE=0` or `1` to override that, and `EXPECT_MODEL` to

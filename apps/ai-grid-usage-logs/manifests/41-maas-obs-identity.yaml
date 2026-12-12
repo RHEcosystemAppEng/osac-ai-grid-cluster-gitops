@@ -4,7 +4,8 @@
 # cannot query Loki correctly on a hub-backed store.
 #
 # This Policy:
-#   1. Runs maas-obs-identity-proxy (password-grant as maas-obs-user / admin-equivalent)
+#   1. Runs maas-obs-identity-proxy (password-grant as maas-obs-user / admin-equivalent).
+#      Requires Keycloak client maas-osac directAccessGrantsEnabled=true (osac-realm.json).
 #      with correct TLS SNI to the in-cluster Gateway Service
 #   2. Owns portal PersesDatasources as ai-grid-lab (not maas-controller) so the
 #      controller skips them ("skipping unowned Portal usage-log copy")

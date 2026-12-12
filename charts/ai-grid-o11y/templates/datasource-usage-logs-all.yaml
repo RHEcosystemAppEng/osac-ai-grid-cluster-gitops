@@ -31,10 +31,9 @@ spec:
             # apps/ai-grid-usage-logs reader-token Job into this Secret.
             secret: usage-logs-all-secret
   client:
-    # OSAC / provider-console users authenticate to OpenShift via the osac IdP
-    # but are not bound to loki.grafana.com/infrastructure. Perses kubernetesAuth
-    # would forward their token and Loki returns 403 "access this tenant".
-    # The shared admin view uses the reader ServiceAccount secret instead.
+    # Prefer the reader ServiceAccount Secret for the shared admin Usage view.
+    # COO Perses may still forward the caller's hub token regardless; keep
+    # ai-grid-provider-admins / admins on usage-logs-infrastructure-reader.
     kubernetesAuth:
       enable: false
     tls:

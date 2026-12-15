@@ -16,7 +16,6 @@ spec:
           enabled: false
         containerSecurityContext:
           enabled: false
-        hostUsers: false
         fullnameOverride: sealed-secrets-controller
         namespace: sealed-secrets
         # Sealing uses the public certificate via a local port-forward; do not

@@ -8,8 +8,8 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
-    targetRevision: lab/workerbm1-dedicated-hub
+    repoURL: https://github.com/ganeshmurthy/ai-grid-cluster-gitops.git
+    targetRevision: fix/sno02-maas-osac-keycloak
     path: apps/cert-manager/manifests
   destination:
     server: https://kubernetes.default.svc

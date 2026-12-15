@@ -80,6 +80,36 @@ spec:
         hs.status = "Progressing"
         hs.message = "Waiting for the ExternalSecret Ready condition"
         return hs
+    - group: bitnami.com
+      kind: SealedSecret
+      check: |
+        hs = {}
+        if obj.status == nil or obj.status.conditions == nil then
+          hs.status = "Progressing"
+          hs.message = "Waiting for SealedSecret status"
+          return hs
+        end
+        if obj.metadata.generation ~= nil and obj.status.observedGeneration ~= nil and obj.status.observedGeneration < obj.metadata.generation then
+          hs.status = "Progressing"
+          hs.message = "Waiting for the current SealedSecret generation"
+          return hs
+        end
+        for _, condition in ipairs(obj.status.conditions) do
+          if condition.type == "Synced" then
+            if condition.status == "True" then
+              hs.status = "Healthy"
+              hs.message = condition.message or "SealedSecret synchronized"
+              return hs
+            elseif condition.status == "False" then
+              hs.status = "Degraded"
+              hs.message = condition.message or "SealedSecret synchronization failed"
+              return hs
+            end
+          end
+        end
+        hs.status = "Progressing"
+        hs.message = "Waiting for the SealedSecret Synced condition"
+        return hs
     - group: operators.coreos.com
       kind: Subscription
       check: |

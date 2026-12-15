@@ -36,6 +36,7 @@ spec:
           - path: apps/maas-db/application.yaml
           - path: apps/keycloak/application.yaml
           - path: apps/limitador-redis/application.yaml
+          - path: apps/sealed-secrets/application.yaml
           - path: apps/external-secrets/application.yaml
           - path: apps/metallb/application.yaml
           - path: apps/argo-registration/application.yaml

@@ -297,12 +297,10 @@ assert "home-keycloak-ca" in ca_raw, "ACM lost the home Keycloak CA distribution
 assert "operator.authorino.kuadrant.io/v1beta1" in ca_raw, "ACM lost the Authorino CR volume contract"
 hub_branch = ca_raw.split("{{hub- else hub}}", 1)[0]
 assert "binaryData:" in hub_branch, "combined-hub Authorino CA branch is empty"
-assert 'fromConfigMap "openshift-config-managed" "default-ingress-cert" "ca-bundle.crt"' in ca_raw, \
-    "home CA must use the public default ingress certificate ConfigMap"
-assert "fromSecret " not in ca_raw, \
-    "home CA templating must not require Secret access"
-assert 'lookup "v1" "Secret"' not in ca_raw, \
-    "home CA lookup would require Secret list and watch permissions"
+assert 'fromSecret "maas-db" "maas-osac-client-secret" "ca.crt"' in ca_raw, \
+    "home CA must come from the sealed OSAC Keycloak CA input"
+assert 'lookup "view.open-cluster-management.io/v1beta1"' not in ca_raw, \
+    "home CA must not depend on an external-services ManagedClusterView"
 assert "ca-bundle.crt:" not in hub_branch, \
     "home CA must not reuse odh-trusted-ca-bundle's ca-bundle.crt key in Authorino's trust directory"
 assert "home-keycloak-ca.crt:" in hub_branch, "home CA lost its own key"
@@ -311,16 +309,17 @@ assert "complianceType: mustonlyhave" in hub_branch, \
 rbac_documents = list(yaml.safe_load_all(open(rbac_path)))
 roles = [document for document in rbac_documents
          if document and document.get("kind") == "Role"]
-assert not any(role["metadata"]["namespace"] == "openshift-ingress-operator" for role in roles), \
-    "home CA templating must not use ingress-operator Secret RBAC"
-managed_config_role = next(role for role in roles
-                           if role["metadata"]["namespace"] == "openshift-config-managed")
-config_map_rule = next(rule for rule in managed_config_role["rules"]
-                       if rule["resources"] == ["configmaps"])
-assert "resourceNames" not in config_map_rule, \
-    "ConfigMap list and watch permissions cannot be constrained by resourceNames"
-assert config_map_rule["verbs"] == ["get", "list", "watch"], \
-    "home CA Role must only read public ingress ConfigMaps"
+maas_db_role = next(role for role in roles
+                    if role["metadata"]["namespace"] == "maas-db"
+                    and role["metadata"]["name"] == "rhoai-tenant-templating")
+configmap_get = next(rule for rule in maas_db_role["rules"]
+                     if rule.get("resources") == ["configmaps"] and "get" in rule["verbs"])
+assert configmap_get["resourceNames"] == ["maas-osac-oidc-config"], \
+    "hub templates must read only the MaaS OIDC issuer ConfigMap"
+secret_get = next(rule for rule in maas_db_role["rules"]
+                  if rule.get("resources") == ["secrets"] and "get" in rule["verbs"])
+assert secret_get["resourceNames"] == ["maas-osac-client-secret"], \
+    "hub templates must read only the sealed OSAC client Secret"
 configuration = next(template["objectDefinition"] for template in templates
                      if template["objectDefinition"]["metadata"]["name"] == "rhoai-grid-external-provider")
 external_provider = next(object_template["objectDefinition"]

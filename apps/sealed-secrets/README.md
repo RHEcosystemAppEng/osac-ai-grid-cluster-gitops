@@ -15,29 +15,27 @@ oc --kubeconfig="$HUB_KUBECONFIG" -n sealed-secrets \
 curl -fsS http://127.0.0.1:8080/v1/cert.pem -o /tmp/sealed-secrets-cert.pem
 ```
 
-The OSAC Keycloak deployment owns the MaaS client secret at
-`keycloak/keycloak-client-secrets`, key `maas-osac`. Its Route uses TLS
-passthrough, so trust the CA from `keycloak/keycloak-tls-cert`, key `ca.crt`.
-Seal both into the hub Secret `maas-db/maas-osac-client-secret`; do not print
-or commit the source Secret. The following streams the client credential
-through `jq` and `kubeseal` without writing plaintext to disk or the terminal:
+The `maas-osac` client secret is read from the OSAC Keycloak admin UI. The
+`keycloak-client-secrets` Secret contains automation clients and does not have
+a `maas-osac` key. Enter the saved client secret only at the hidden prompt
+below; do not print or commit it. The Keycloak Route uses TLS passthrough, so
+also include the CA from `keycloak/keycloak-tls-cert`, key `ca.crt`. Seal both
+into the hub Secret `maas-db/maas-osac-client-secret`.
 
 ```sh
 OSAC_KUBECONFIG=/path/to/osac.kubeconfig
 HUB_KUBECONFIG=/path/to/hub.kubeconfig
-ca_bundle=$(oc --kubeconfig="$OSAC_KUBECONFIG" -n keycloak \
-  get secret keycloak-tls-cert -o jsonpath='{.data.ca\.crt}' | base64 --decode)
-test -n "$ca_bundle" || { echo 'OSAC Keycloak CA is empty' >&2; exit 1; }
 oc --kubeconfig="$OSAC_KUBECONFIG" -n keycloak \
-  get secret keycloak-client-secrets -o json |
-  jq --arg ca "$ca_bundle" '
-    if .data["maas-osac"] == null then error("missing maas-osac client secret") else . end |
-    {apiVersion:"v1",kind:"Secret",
-     metadata:{name:"maas-osac-client-secret",namespace:"maas-db"},
-     type:"Opaque",data:{clientSecret:.data["maas-osac"],"ca.crt":($ca|@base64)}}' |
+  get secret keycloak-tls-cert -o jsonpath='{.data.ca\.crt}' | base64 --decode \
+  > /tmp/osac-keycloak-ca.crt
+test -s /tmp/osac-keycloak-ca.crt || { echo 'OSAC Keycloak CA is empty' >&2; exit 1; }
+read -r -s -p 'Enter the saved maas-osac client secret: ' maas_osac_client_secret
+printf '\n'
+printf '%s' "$maas_osac_client_secret" |
+  python3 -c 'import base64,json,sys; secret=sys.stdin.buffer.read(); ca=open("/tmp/osac-keycloak-ca.crt","rb").read(); print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":"maas-osac-client-secret","namespace":"maas-db"},"type":"Opaque","data":{"clientSecret":base64.b64encode(secret).decode(),"ca.crt":base64.b64encode(ca).decode()}}))' |
   kubeseal --cert /tmp/sealed-secrets-cert.pem --scope strict --format yaml \
     > apps/rhoai/hub/00-maas-osac-client-secret.yaml
-unset ca_bundle
+unset maas_osac_client_secret
 ```
 
 Add the Argo sync-wave annotation `argocd.argoproj.io/sync-wave: "2"` to the

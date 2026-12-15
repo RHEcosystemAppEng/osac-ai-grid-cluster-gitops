@@ -28,6 +28,7 @@ assert secret_policy["spec"]["namespaceSelector"]["include"] == [tenant_namespac
 secret = secrets[0]
 assert secret["metadata"]["name"] == "tenant-demo-oidc-client"
 assert set(secret["data"]) == {"clientSecret"}
+assert secret["data"]["clientSecret"] == '{{hub fromSecret "maas-db" "maas-osac-client-secret" "clientSecret" hub}}'
 
 tenant_policy = next(template for template in templates
                       if template.get("metadata", {}).get("name") == "rhoai-aitenant")
@@ -37,6 +38,7 @@ assert tenant["spec"]["oidc"]["clientSecretRef"] == {
     "name": "tenant-demo-oidc-client",
     "key": "clientSecret",
 }
+assert tenant["spec"]["oidc"]["issuerUrl"] == '{{hub fromConfigMap "maas-db" "maas-osac-oidc-config" "issuerUrl" hub}}'
 
 maas_role = next(document for document in rbac_documents
                  if document and document.get("kind") == "Role"
@@ -44,21 +46,13 @@ maas_role = next(document for document in rbac_documents
                  and document["metadata"]["name"] == "rhoai-tenant-templating")
 secret_rules = [rule for rule in maas_role["rules"] if rule.get("resources") == ["secrets"]]
 named_get = next(rule for rule in secret_rules if "get" in rule["verbs"])
-assert named_get["resourceNames"] == ["keycloak-secrets"]
+assert named_get["resourceNames"] == ["maas-osac-client-secret"]
 list_watch = next(rule for rule in secret_rules if "list" in rule["verbs"])
 assert set(list_watch["verbs"]) == {"list", "watch"}
 assert "resourceNames" not in list_watch
-
-route_role = next(document for document in rbac_documents
-                  if document and document.get("kind") == "Role"
-                  and document["metadata"]["name"] == "rhoai-hub-templating-routes")
-assert all("secrets" not in rule.get("resources", []) for rule in route_role["rules"])
-route_binding = next(document for document in rbac_documents
-                     if document and document.get("kind") == "RoleBinding"
-                     and document["metadata"]["name"] == "rhoai-hub-templating-routes")
-assert route_binding["subjects"] == [
-    {"kind": "Group", "name": "system:open-cluster-management:addon:governance-standalone-hub-templating"}
-]
+configmap_rules = [rule for rule in maas_role["rules"] if rule.get("resources") == ["configmaps"]]
+configmap_get = next(rule for rule in configmap_rules if "get" in rule["verbs"])
+assert configmap_get["resourceNames"] == ["maas-osac-oidc-config"]
 
 addons = [document for document in yaml.safe_load_all(open(sys.argv[3])) if document]
 templating = next(addon for addon in addons

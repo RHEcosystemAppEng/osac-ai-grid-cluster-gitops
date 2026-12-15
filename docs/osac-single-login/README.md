@@ -254,16 +254,28 @@ One AITenant per ingress spoke: Authorino validates JWTs against the issuer,
 auth proxy and the gateway enforce `org_id` / `groups` (entitlements come from
 org-scoped `MaaSSubscription` / `MaaSAuthPolicy`).
 
-The `maas-osac` client in the lab realm must carry the generated
-`KEYCLOAK_CLIENT_SECRET`, so the tenant OIDC client Secret keeps feeding the
-consumer-portal auth proxy.
+The OSAC-owned `maas-osac` client secret is retrieved from the OSAC Keycloak
+admin UI; the current `keycloak-client-secrets` Secret contains automation
+clients and has no `maas-osac` key. For the lab integration, an operator enters
+the secret at a hidden prompt and seals it with the OSAC Keycloak TLS CA from
+`keycloak/keycloak-tls-cert` (`ca.crt`). Git stores only ciphertext in the hub
+Secret `maas-db/maas-osac-client-secret`; the `maas-osac-oidc-config`
+ConfigMap supplies the issuer URL.
+
+Before relying on the issuer switch, verify a fresh `maas-osac` access token
+contains `aud: maas-api`, `token_use: access`, `groups`, and a **top-level**
+`org_id`. The live preview shared for Alice has `aud: account` and the org UUID
+nested at `organization.tenant1.id`, with no top-level `org_id`; that token does
+not yet meet MaaS's claim contract. Updating the AITenant issuer alone will not
+resolve that claim mismatch.
 
 ### Post-merge smoke (authorized operator)
 
-After Argo sync is restored:
+After the target `maas-osac` client emits the required claims and Argo sync is
+restored:
 
 - A fresh `osac`-realm token gets `GET /v1/me` 200 (`azp=maas-osac`,
-  `aud=maas-api`, `token_use=access`, `org_id`, `groups`).
+  `aud=maas-api`, `token_use=access`, top-level `org_id`, `groups`).
 - A `saas` / `tenant-demo` token gets 401.
 
 See also the [MaaS OIDC smoke](../maas-oidc-smoke/README.md) test, which

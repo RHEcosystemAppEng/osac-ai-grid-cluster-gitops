@@ -15,146 +15,32 @@ metadata:
     argocd.argoproj.io/sync-wave: "3"
 rules:
   - apiGroups:
-      - route.openshift.io
-    resources:
-      - routes
-    resourceNames:
-      - keycloak
-    verbs:
-      - get
-  - apiGroups:
-      - route.openshift.io
-    resources:
-      - routes
-    verbs:
-      - list
-      - watch
-  - apiGroups:
       - ""
     resources:
-      - secrets
+      - configmaps
     resourceNames:
-      - keycloak-secrets
+      - maas-osac-oidc-config
     verbs:
       - get
-  - apiGroups:
-      - ""
-    resources:
-      - secrets
-    verbs:
-      - list
-      - watch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: rhoai-tenant-templating
-  namespace: maas-db
-  annotations:
-    argocd.argoproj.io/sync-wave: "3"
-subjects:
-  - kind: ServiceAccount
-    name: rhoai-tenant-templating
-    namespace: redhat-ai-grid
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: rhoai-tenant-templating
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: rhoai-tenant-templating
-  namespace: openshift-config-managed
-  annotations:
-    argocd.argoproj.io/sync-wave: "3"
-rules:
   - apiGroups:
       - ""
     resources:
       - configmaps
     verbs:
-      - get
-      - list
-      - watch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: rhoai-tenant-templating
-  namespace: openshift-config-managed
-  annotations:
-    argocd.argoproj.io/sync-wave: "3"
-subjects:
-  - kind: ServiceAccount
-    name: rhoai-tenant-templating
-    namespace: redhat-ai-grid
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: rhoai-tenant-templating
----
-# Finds the external-services cluster, which holds Keycloak when it is not the
-# hub, and reads its ingress CA from the ManagedClusterView in its namespace.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: rhoai-tenant-templating
-  annotations:
-    argocd.argoproj.io/sync-wave: "3"
-rules:
-  - apiGroups:
-      - cluster.open-cluster-management.io
-    resources:
-      - managedclusters
-    verbs:
-      - get
       - list
       - watch
   - apiGroups:
-      - view.open-cluster-management.io
+      - ""
     resources:
-      - managedclusterviews
-    verbs:
-      - get
-      - list
-      - watch
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: rhoai-tenant-templating
-  annotations:
-    argocd.argoproj.io/sync-wave: "3"
-subjects:
-  - kind: ServiceAccount
-    name: rhoai-tenant-templating
-    namespace: redhat-ai-grid
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: rhoai-tenant-templating
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: rhoai-hub-templating-routes
-  namespace: maas-db
-  annotations:
-    argocd.argoproj.io/sync-wave: "3"
-rules:
-  - apiGroups:
-      - route.openshift.io
-    resources:
-      - routes
+      - secrets
     resourceNames:
-      - keycloak
+      - maas-osac-client-secret
     verbs:
       - get
   - apiGroups:
-      - route.openshift.io
+      - ""
     resources:
-      - routes
+      - secrets
     verbs:
       - list
       - watch
@@ -162,14 +48,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: rhoai-hub-templating-routes
+  name: rhoai-tenant-templating
   namespace: maas-db
   annotations:
     argocd.argoproj.io/sync-wave: "3"
 subjects:
-  - kind: Group
-    name: system:open-cluster-management:addon:governance-standalone-hub-templating
+  - kind: ServiceAccount
+    name: rhoai-tenant-templating
+    namespace: redhat-ai-grid
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: rhoai-hub-templating-routes
+  name: rhoai-tenant-templating

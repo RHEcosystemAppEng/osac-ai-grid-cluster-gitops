@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: maas-osac-oidc-config
+  namespace: maas-db
+  annotations:
+    ai-grid.lab/purpose: "MaaS OIDC issuer for OSAC Keycloak integration"
+    argocd.argoproj.io/sync-wave: "3"
+data:
+  issuerUrl: https://keycloak-keycloak.apps.sno-01.maas-lab.example.com/realms/osac

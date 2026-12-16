@@ -80,18 +80,42 @@ portal → spoke OAuth (client data-science) → IdP `osac` (tenant-1) / `osac-t
        → /oauth2callback/<idp> → portal session (OpenShift identity)
 ```
 
-`spoke-portal-oauth.sh` (rerunnable, keeps existing secrets) creates the
-OpenID IdP `osac` with `extraAuthorizeParameters.kc_idp_hint=<broker>` — the
+`spoke-portal-oauth.sh` (rerunnable) creates the OpenID IdP `osac` with
+`extraAuthorizeParameters.kc_idp_hint=<broker>` when its `OSAC_TENANT_IDPS`
+entry is `osac=<broker>` — the
 broker is `hideOnLogin` (organization-linked) and the realm's identity-first
 routing is not active for this client, so the hint is what makes the provider
 hop land on the tenant login page instead of a dead-end password form. It also
 adds the break-glass HTPasswd IdP `lab-admin` (two IdPs are required for the
 provider-selection page to render), the `openshift-config` trust material
-(ConfigMap `keycloak-maas-db-ca` from the hub ingress serving chain, Secret
+(ConfigMap `osac-keycloak-ca` from the hub ingress serving chain, Secret
 `osac-oidc-client-secret` from the `openshift-oauth-osac` client), the
 `lab-admin-cluster-admin` ClusterRoleBinding, and the spoke callback in the
 Keycloak client's `redirectUris` (the `keycloak-redirect-uris` CronJob manages
 only `tenant-demo`).
+
+For a local-account smoke test against the OSAC realm, use a bare provider name
+so no broker hint is sent. This keeps tenant 2 brokered while using OSAC's local
+login form for tenant 1:
+
+```sh
+HUB_KUBECONFIG=/root/kubeconfig.sno-01 \
+SPOKE_KUBECONFIG=/root/kubeconfig.sno-02 \
+HUB_API_SERVER=https://192.168.122.101:6443 \
+HUB_TLS_SERVER_NAME=api.sno-01.maas-lab.example.com \
+SPOKE_API_SERVER=https://192.168.122.102:6443 \
+SPOKE_TLS_SERVER_NAME=api.sno-02.workerbm1.example.com \
+KEYCLOAK_NS=keycloak \
+KEYCLOAK_ROUTE=keycloak \
+OSAC_TENANT_IDPS='osac,osac-tenant-2=grid-tenant-2-idp' \
+  scripts/osac-single-login/spoke-portal-oauth.sh
+```
+
+Select `osac` and sign in with the local OSAC account. The script refreshes the
+spoke's `openshift-oauth-osac` client secret and CA bundle from the Keycloak
+selected by `KEYCLOAK_NS` and `KEYCLOAK_ROUTE` (defaults: `keycloak` and
+`keycloak`). Set `HUB_API_SERVER`, `HUB_TLS_SERVER_NAME`, `SPOKE_API_SERVER`,
+and `SPOKE_TLS_SERVER_NAME` when the kubeconfig API endpoints need overrides.
 
 Entitlement: the BFF forwards the OpenShift identity, so `/v1/models` matches
 OpenShift groups, not Keycloak claims. Membership comes from the OCP Group
@@ -110,12 +134,13 @@ Per-tenant login needs four pieces, one per tenant:
    client + that realm's secret, `hideOnLogin: true`, `syncMode: FORCE`. The
    tenant realm's `saas-broker` must already trust the osac broker endpoint
    redirect (the `grid-tenant-*-idp-realm.json` files ship both).
-2. **A spoke OAuth IdP** whose `kc_idp_hint` names the broker — one provider
-   per tenant on the login page. `spoke-portal-oauth.sh` takes these from
-   `OSAC_TENANT_IDPS="name=broker[,name=broker...]"` (default
-   `osac=grid-tenant-1-idp,osac-tenant-2=grid-tenant-2-idp`); it adds each
-   `/oauth2callback/<idp>` to the keycloak client and applies the full OAuth CR
-   spec — an IdP missing from the list is dropped.
+2. **A spoke OAuth IdP** — one provider per tenant on the login page.
+   `spoke-portal-oauth.sh` takes these from
+   `OSAC_TENANT_IDPS="name[=broker][,...]"` (default
+   `osac=grid-tenant-1-idp,osac-tenant-2=grid-tenant-2-idp`). A broker adds
+   `kc_idp_hint`; a bare name uses the OSAC realm's local login form. The script
+   adds each `/oauth2callback/<idp>` to the Keycloak client and applies the full
+   OAuth CR spec — an IdP missing from the list is dropped.
 3. **An OCP Group + policies file** for the tenant's portal users
    (`24-osac-portal-users-tenant-2-maas-policies.yaml` is the template). The
    Group starts empty; the claim-mapped UUID user name is only knowable after

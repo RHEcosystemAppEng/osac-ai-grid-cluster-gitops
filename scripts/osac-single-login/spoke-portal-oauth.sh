@@ -5,14 +5,11 @@
 # by hand on sno-02:
 #
 #   1. One OAuth IdP per tenant (type OpenID; this OCP accepts legacy `OpenID`,
-#      not `OIDC`) against https://<keycloak>/realms/osac, each with
-#      extraAuthorizeParameters kc_idp_hint=<broker> so its authorize hop skips
-#      the osac realm's dead-end password form and lands directly on the
-#      tenant's login page (the tenant brokers are hideOnLogin: organization
-#      identity-first is not active for this client). Two tenants ship by
-#      default: provider `osac` → broker grid-tenant-1-idp, provider
-#      `osac-tenant-2` → broker grid-tenant-2-idp; override with
-#      OSAC_TENANT_IDPS="name=broker[,name=broker...]".
+#      not `OIDC`) against https://<keycloak>/realms/osac. `name=broker` adds
+#      kc_idp_hint to send users directly to a brokered tenant login; bare `name`
+#      leaves the hint out and shows the OSAC realm's local login form. Defaults
+#      keep both tenant brokers; set OSAC_TENANT_IDPS="osac,osac-tenant-2=grid-tenant-2-idp"
+#      to test a local OSAC account for provider `osac` while retaining tenant 2.
 #   2. HTPasswd IdP `lab-admin` (cluster-admin break-glass). A single IdP renders
 #      a dead-end password form, so a second IdP is the minimum for provider
 #      selection to render at all.
@@ -27,29 +24,36 @@
 #      osac realm (mirroring grid-tenant-1-idp; create via the Keycloak admin
 #      API like the lab did — see docs/osac-single-login/README.md).
 #
-# Safe to rerun; existing Secrets/ConfigMaps keep their values (so the
-# lab-admin password and the client secret survive). Models entitlement for the
+# Safe to rerun; the OSAC client secret and CA bundle are refreshed from the
+# selected Keycloak, while the lab-admin password is preserved. Models entitlement for the
 # OpenShift-side identity is granted by
 # apps/acm-models/maas/policies/2[234]-*-maas-policies.yaml (the
 # maas-ui BFF forwards OpenShift identity, not the Keycloak token).
 #
 # HUB_KUBECONFIG must reach the AI Grid hub (Keycloak admin Secret
 # keycloak-secrets in KEYCLOAK_NS); SPOKE_KUBECONFIG the ingress spoke.
-# KEYCLOAK_NS (default maas-db: the lab mimic), KEYCLOAK_ROUTE (default
-# keycloak-maas-db), OSAC_TENANT_IDPS (default
-# "osac=grid-tenant-1-idp,osac-tenant-2=grid-tenant-2-idp"),
+# KEYCLOAK_NS (default keycloak), KEYCLOAK_ROUTE (default keycloak),
+# HUB_API_SERVER / HUB_TLS_SERVER_NAME and SPOKE_API_SERVER /
+# SPOKE_TLS_SERVER_NAME optionally override API endpoints in the kubeconfigs.
+# OSAC_TENANT_IDPS defaults to
+# "osac=grid-tenant-1-idp,osac-tenant-2=grid-tenant-2-idp";
+# a bare provider name omits kc_idp_hint and uses local OSAC login.
 # LAB_ADMIN_PASSWORD (default: random; printed once on first creation).
 source "$(dirname "$0")/lib.sh"
-ns=${KEYCLOAK_NS:-maas-db}
+ns=${KEYCLOAK_NS:-keycloak}
 kc_route=${KEYCLOAK_ROUTE:-keycloak}
 realm=osac client=openshift-oauth-osac
 tenant_idps=${OSAC_TENANT_IDPS:-osac=grid-tenant-1-idp,osac-tenant-2=grid-tenant-2-idp}
-[[ $tenant_idps == *=* ]] || die "OSAC_TENANT_IDPS must be name=broker pairs, comma-separated"
 idp_names=() idp_hints=()
 IFS=',' read -r -a _pairs <<< "$tenant_idps"
 for p in "${_pairs[@]}"; do
-  name=${p%%=*} hint=${p#*=}
-  [[ -n $name && -n $hint && $name != "$p" ]] || die "bad OSAC_TENANT_IDPS entry: $p (want name=broker)"
+  if [[ $p == *=* ]]; then
+    name=${p%%=*} hint=${p#*=}
+    [[ -n $hint ]] || die "bad OSAC_TENANT_IDPS entry: $p (use bare name for local OSAC login)"
+  else
+    name=$p hint=
+  fi
+  [[ -n $name ]] || die "bad OSAC_TENANT_IDPS entry: $p (want name or name=broker)"
   idp_names+=("$name") idp_hints+=("$hint")
 done
 
@@ -57,7 +61,13 @@ spoke_kubeconfig() {
   [[ -n ${SPOKE_KUBECONFIG:-} ]] || die "set SPOKE_KUBECONFIG to the ingress spoke (rh-ai portal)"
   printf '%s\n' "$SPOKE_KUBECONFIG"
 }
-soc() { oc --kubeconfig "$(spoke_kubeconfig)" "$@"; }
+soc() {
+  local -a oc_args
+  oc_args=(--kubeconfig "$(spoke_kubeconfig)")
+  if [[ -n ${SPOKE_API_SERVER:-} ]]; then oc_args+=(--server="$SPOKE_API_SERVER"); fi
+  if [[ -n ${SPOKE_TLS_SERVER_NAME:-} ]]; then oc_args+=(--tls-server-name="$SPOKE_TLS_SERVER_NAME"); fi
+  oc "${oc_args[@]}" "$@"
+}
 require() { command -v "$1" >/dev/null || die "missing dependency: $1"; }
 require jq; require openssl
 # htpasswd is only needed to mint the break-glass secret; existing installs
@@ -87,6 +97,7 @@ base="https://$kchost/admin/realms/$realm"
 cid=$(api "$base/clients?clientId=$client" | jq -r '.[0].id // empty')
 [[ -n $cid ]] || die "client $client missing in realm $realm (import the osac realm first: apps/keycloak/components/examples/osac-realm.json)"
 kcs=$(api "$base/clients/$cid/client-secret" | jq -r .value)
+[[ -n $kcs && $kcs != null ]] || die "client $client has no secret in realm $realm"
 
 oauthhost=$(soc get route oauth-openshift -n openshift-authentication -o jsonpath='{.spec.host}')
 [[ -n $oauthhost ]] || die "route oauth-openshift missing on the spoke: not an OpenShift cluster?"
@@ -103,31 +114,24 @@ jq -n --argjson uris "$cur_uris" '{redirectUris: $uris}' \
   | api -X PUT "$base/clients/$cid" --data-binary @- >/dev/null
 
 # --- spoke side: trust material, credentials, OAuth CR ----------------------
-# Client secret: keep an existing one (OpenShift IdP references it by name).
-if ! soc get secret osac-oidc-client-secret -n openshift-config >/dev/null 2>&1; then
-  KCS=$kcs jq -n '{apiVersion:"v1", kind:"Secret", type:"Opaque",
-    metadata:{name:"osac-oidc-client-secret", namespace:"openshift-config"},
-    stringData:{clientSecret:env.KCS}}' | soc apply -f - >/dev/null
-  log "spoke: created secret osac-oidc-client-secret"
-else
-  log "spoke: secret osac-oidc-client-secret exists, keeping it"
-fi
+# Refresh the client secret: the selected Keycloak instance may differ from the
+# one previously configured on the spoke.
+KCS=$kcs jq -n '{apiVersion:"v1", kind:"Secret", type:"Opaque",
+  metadata:{name:"osac-oidc-client-secret", namespace:"openshift-config"},
+  stringData:{clientSecret:env.KCS}}' | soc apply -f - >/dev/null
+log "spoke: synchronized secret osac-oidc-client-secret"
 
 # CA chain: the hub router's default serving cert (leaf) plus the ingress
 # operator CA that signs it, as plain PEM under ca.crt — OAuth reads
 # ConfigMap key ca.crt and expects the full chain it will verify against.
-if ! soc get configmap keycloak-maas-db-ca -n openshift-config >/dev/null 2>&1; then
-  hoc get secret router-certs-default -n openshift-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/spoke-ca.$$.pem
-  hoc get secret router-ca -n openshift-ingress-operator -o jsonpath='{.data.tls\.crt}' | base64 -d >> /tmp/spoke-ca.$$.pem
-  CA=$(cat /tmp/spoke-ca.$$.pem) jq -n \
-    '{apiVersion:"v1", kind:"ConfigMap",
-      metadata:{name:"keycloak-maas-db-ca", namespace:"openshift-config"},
-      data:{"ca.crt": env.CA}}' | soc apply -f - >/dev/null
-  rm -f /tmp/spoke-ca.$$.pem
-  log "spoke: created configmap keycloak-maas-db-ca (hub ingress serving chain)"
-else
-  log "spoke: configmap keycloak-maas-db-ca exists, keeping it"
-fi
+hoc get secret router-certs-default -n openshift-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/spoke-ca.$$.pem
+hoc get secret router-ca -n openshift-ingress-operator -o jsonpath='{.data.tls\.crt}' | base64 -d >> /tmp/spoke-ca.$$.pem
+CA=$(cat /tmp/spoke-ca.$$.pem) jq -n \
+  '{apiVersion:"v1", kind:"ConfigMap",
+    metadata:{name:"osac-keycloak-ca", namespace:"openshift-config"},
+    data:{"ca.crt": env.CA}}' | soc apply -f - >/dev/null
+rm -f /tmp/spoke-ca.$$.pem
+log "spoke: synchronized ConfigMap osac-keycloak-ca"
 
 # Break-glass cluster-admin via HTPasswd. Keeps an existing secret; prints the
 # password only when it first creates it. htpasswd -B = bcrypt.
@@ -166,9 +170,15 @@ for i in "${!idp_names[@]}"; do
         clientSecret:
           name: osac-oidc-client-secret
         ca:
-          name: keycloak-maas-db-ca
+          name: osac-keycloak-ca
+EOF
+  if [[ -n ${idp_hints[$i]} ]]; then
+    cat >> "$idp_yaml" <<EOF
         extraAuthorizeParameters:
           kc_idp_hint: ${idp_hints[$i]}
+EOF
+  fi
+  cat >> "$idp_yaml" <<EOF
         claims:
           preferredUsername:
             - preferred_username
@@ -211,13 +221,19 @@ fi
 soc rollout status deploy/oauth-openshift -n openshift-authentication --timeout=5m >/dev/null
 soc wait --for=jsonpath='{.status.readyReplicas}'=1 deploy/oauth-openshift -n openshift-authentication --timeout=5m
 
-# Verify every chain: authorize with idp=<name> must 302 to keycloak carrying
-# that tenant's hint.
+# Verify each provider redirects to the selected OSAC issuer and carries only
+# the configured broker hint, if any.
 for i in "${!idp_names[@]}"; do
   name=${idp_names[$i]} hint=${idp_hints[$i]}
   probe=$(curl -ksS -o /dev/null -w '%{redirect_url}' \
     "https://$oauthhost/oauth/authorize?approval_prompt=force&client_id=data-science&idp=$name&redirect_uri=https%3A%2F%2Frh-ai.apps.sno-02.workerbm1.example.com%2Foauth2%2Fcallback&response_type=code&scope=user%3Afull&state=probe")
-  [[ $probe == *"kc_idp_hint=$hint"* ]] || die "authorize idp=$name did not redirect to keycloak with kc_idp_hint=$hint (got: ${probe:-none})"
-  log "OK: $name authorize redirects to keycloak with kc_idp_hint=$hint"
+  [[ $probe == *"$issuer/protocol/openid-connect/auth"* ]] || die "authorize idp=$name did not redirect to $issuer (got: ${probe:-none})"
+  if [[ -n $hint ]]; then
+    [[ $probe == *"kc_idp_hint=$hint"* ]] || die "authorize idp=$name did not redirect with kc_idp_hint=$hint (got: ${probe:-none})"
+    log "OK: $name authorize redirects to $issuer with kc_idp_hint=$hint"
+  else
+    [[ $probe != *"kc_idp_hint="* ]] || die "authorize idp=$name unexpectedly includes a broker hint (got: ${probe:-none})"
+    log "OK: $name authorize redirects to the local OSAC login form"
+  fi
 done
-log "done. portal login: https://<portal>/maas-portal/maas/keys-and-subs → provider per tenant → tenant login page"
+log "done. portal login: https://<portal>/maas-portal/maas/keys-and-subs → provider → OSAC or tenant login"

@@ -84,9 +84,19 @@ kc_curl() { if [[ $kc_tls_verify == 1 ]]; then curl -fsS "$@"; else curl -ksS "$
 hoc get route "$kc_route" -n $ns >/dev/null 2>&1 || die "route $kc_route not found in $ns (set KEYCLOAK_ROUTE)"
 kchost=$(hoc get route "$kc_route" -n $ns -o jsonpath='{.spec.host}')
 issuer="https://$kchost/realms/$realm"
-au=$(hoc get secret keycloak-secrets -n $ns -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_USERNAME}' | base64 -d)
-ap=$(hoc get secret keycloak-secrets -n $ns -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d)
-[[ -n $au && -n $ap ]] || die "secret keycloak-secrets missing admin keys in $ns"
+if hoc get secret keycloak-secrets -n "$ns" >/dev/null 2>&1; then
+  au=$(hoc get secret keycloak-secrets -n "$ns" -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_USERNAME}' | base64 -d)
+  ap=$(hoc get secret keycloak-secrets -n "$ns" -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d)
+else
+  au=${KEYCLOAK_ADMIN_USERNAME:-}
+  ap=${KEYCLOAK_ADMIN_PASSWORD:-}
+  if [[ -z $au ]]; then read -r -p "Keycloak admin username: " au; fi
+  if [[ -z $ap ]]; then
+    read -r -s -p "Keycloak admin password: " ap
+    printf '\n' >&2
+  fi
+fi
+[[ -n $au && -n $ap ]] || die "Keycloak admin credentials are required"
 # Secrets reach curl through a pipe, never argv.
 tok=$(printf %s "$ap" | kc_curl -d grant_type=password -d client_id=admin-cli --data-urlencode "username=$au" \
   --data-urlencode password@- "https://$kchost/realms/master/protocol/openid-connect/token" | jq -r .access_token); unset ap

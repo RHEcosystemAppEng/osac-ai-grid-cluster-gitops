@@ -116,6 +116,8 @@ spoke's `openshift-oauth-osac` client secret and CA bundle from the Keycloak
 selected by `KEYCLOAK_NS` and `KEYCLOAK_ROUTE` (defaults: `keycloak` and
 `keycloak`). Set `HUB_API_SERVER`, `HUB_TLS_SERVER_NAME`, `SPOKE_API_SERVER`,
 and `SPOKE_TLS_SERVER_NAME` when the kubeconfig API endpoints need overrides.
+If `keycloak-secrets` is absent in the selected namespace, the helper prompts
+for the Keycloak admin username and password; the password prompt does not echo.
 
 Entitlement: the BFF forwards the OpenShift identity, so `/v1/models` matches
 OpenShift groups, not Keycloak claims. Membership comes from the OCP Group

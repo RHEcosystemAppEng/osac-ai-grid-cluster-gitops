@@ -1485,6 +1485,95 @@ spec:
         hs.message = "Waiting for the UIPlugin to become available"
         return hs
     - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      check: |
+        hs = {}
+        if obj.status == nil or obj.status.parents == nil then
+          hs.status = "Progressing"
+          hs.message = "Waiting for HTTPRoute parent status"
+          return hs
+        end
+        local generation = obj.metadata.generation
+        for _, parent in ipairs(obj.status.parents) do
+          local accepted = nil
+          local resolvedRefs = nil
+          local current = true
+          for _, condition in ipairs(parent.conditions or {}) do
+            if condition.observedGeneration ~= nil and generation ~= nil and condition.observedGeneration < generation then
+              current = false
+            end
+            if condition.type == "Accepted" then
+              accepted = condition.status
+              if condition.status == "False" then
+                hs.status = "Degraded"
+                hs.message = condition.message or "HTTPRoute is not accepted"
+                return hs
+              end
+            elseif condition.type == "ResolvedRefs" then
+              resolvedRefs = condition.status
+              if condition.status == "False" then
+                hs.status = "Degraded"
+                hs.message = condition.message or "HTTPRoute references are unresolved"
+                return hs
+              end
+            end
+          end
+          if current and accepted == "True" and resolvedRefs == "True" then
+            hs.status = "Healthy"
+            hs.message = "HTTPRoute is accepted and references are resolved"
+            return hs
+          end
+        end
+        hs.status = "Progressing"
+        hs.message = "Waiting for an accepted HTTPRoute with resolved references"
+        return hs
+    - group: kuadrant.io
+      kind: AuthPolicy
+      check: |
+        hs = {}
+        if obj.status == nil or obj.status.conditions == nil then
+          hs.status = "Progressing"
+          hs.message = "Waiting for AuthPolicy status"
+          return hs
+        end
+        if obj.metadata.generation ~= nil and obj.status.observedGeneration ~= nil and obj.status.observedGeneration < obj.metadata.generation then
+          hs.status = "Progressing"
+          hs.message = "Waiting for the current AuthPolicy generation"
+          return hs
+        end
+        local accepted = nil
+        local enforced = nil
+        local current = true
+        for _, condition in ipairs(obj.status.conditions) do
+          if condition.observedGeneration ~= nil and obj.metadata.generation ~= nil and condition.observedGeneration < obj.metadata.generation then
+            current = false
+          end
+          if condition.type == "Accepted" then
+            accepted = condition.status
+            if condition.status == "False" then
+              hs.status = "Degraded"
+              hs.message = condition.message or "AuthPolicy is not accepted"
+              return hs
+            end
+          elseif condition.type == "Enforced" then
+            enforced = condition.status
+            local message = condition.message or ""
+            if condition.status == "False" or string.find(message, "partially enforced", 1, true) ~= nil then
+              hs.status = "Degraded"
+              hs.message = condition.message or "AuthPolicy is not fully enforced"
+              return hs
+            end
+          end
+        end
+        if current and accepted == "True" and enforced == "True" then
+          hs.status = "Healthy"
+          hs.message = "AuthPolicy is accepted and enforced"
+          return hs
+        end
+        hs.status = "Progressing"
+        hs.message = "Waiting for AuthPolicy acceptance and enforcement"
+        return hs
+    - group: gateway.networking.k8s.io
       kind: Gateway
       check: |
         hs = {}

@@ -65,9 +65,31 @@ often `maas-db`).
 | `verify-hub-federation.sh` | Checks IdP / binding / BFF callback on OAuthClient |
 | `bff-hub-oauth-config.sh` | Emit `HUB_OAUTH_*` env from live hub state |
 | `bff-hub-oauth-secret.sh` | Apply Secret for `console.hubOAuth.existingSecret` |
-| `spoke-portal-oauth.sh` | Ingress-spoke (rh-ai portal) IdP wiring; see below |
+| `spoke-portal-oauth.sh` | Legacy spoke OpenShift OAuth IdP wiring; not the direct `rh-ai` MaaS portal flow |
 
-### Spoke portal OAuth (rh-ai tenant login, OSAC-7903 lab)
+### rh-ai MaaS portal direct OSAC OIDC (SNO-02 lab)
+
+The opt-in `apps/rhoai/portal-auth` source adds a dedicated OIDC proxy and an
+AuthPolicy for the Dashboard-owned `/maas-portal` route. It is enabled only by
+`apps/rhoai/portal-auth-sno-02.yaml` for SNO-02's `rh-ai` host. The proxy uses
+the OSAC realm's `maas-osac` client; `/oauth2/callback` must be present in that
+client's redirect URIs. The policy checks the proxy session and forwards the
+OSAC access token and identity claims to the portal backend. The separate
+`maas.apps` consumer-portal flow is unchanged.
+
+After Argo sync, verify the route, proxy and AuthPolicy health, then complete a
+fresh browser login and confirm that MaaS receives the OSAC token's `groups`
+and top-level `org_id`. Keep the temporary OpenShift `ai-grid-users` membership
+in place until models and the OSAC subscription are confirmed in the portal. A
+rendered chart alone does not verify the live OIDC, token-claim or entitlement
+flow.
+
+### Legacy spoke OpenShift OAuth flow (OSAC-7903 lab)
+
+The steps below configure spoke OpenShift OAuth IdPs for the older portal flow.
+They do not configure the direct OIDC integration above; do not run
+`spoke-portal-oauth.sh` to set up the new `rh-ai` MaaS portal path.
+
 
 The rh-ai portal (`maas-portal` / `maas-ui` BFF, `--auth-method=user_token`)
 authenticates against the **spoke's OpenShift OAuth**, not the Keycloak
@@ -120,9 +142,11 @@ and `SPOKE_TLS_SERVER_NAME` when the kubeconfig API endpoints need overrides.
 If `keycloak-secrets` is absent in the selected namespace, the helper prompts
 for the Keycloak admin username and password; the password prompt does not echo.
 
-Entitlement: the BFF forwards the OpenShift identity, so `/v1/models` matches
-OpenShift groups, not Keycloak claims. Membership comes from the OCP Group
-created by the `osac` IdP login plus
+In the legacy flow, the BFF forwards the OpenShift identity, so `/v1/models`
+uses OpenShift groups rather than Keycloak claims. The direct OSAC OIDC flow is
+intended to pass OSAC token claims; keep the temporary OCP Group until the live
+smoke test confirms the models and OSAC subscription are visible. The legacy
+membership comes from the OCP Group created by the `osac` IdP login plus
 `apps/acm-models/maas/policies/22-osac-portal-users-maas-policies.yaml`
 (Group `ai-grid-users` + `MaaSSubscription`/`MaaSAuthPolicy`
 `osac-portal-users`, plus the `dec-preview` entry in

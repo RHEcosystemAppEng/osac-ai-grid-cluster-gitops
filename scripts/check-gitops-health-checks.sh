@@ -102,6 +102,7 @@ admissionregistration.k8s.io	ValidatingAdmissionPolicy
 admissionregistration.k8s.io	ValidatingAdmissionPolicyBinding
 argoproj.io	AppProject
 config.openshift.io	ImageDigestMirrorSet
+gateway.networking.k8s.io	ReferenceGrant
 grid.praxis.fast	GridSite
 metallb.io	IPAddressPool
 metallb.io	L2Advertisement

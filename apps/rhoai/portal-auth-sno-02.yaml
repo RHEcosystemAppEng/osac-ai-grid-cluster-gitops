@@ -1,0 +1,5 @@
+# SNO-02 lab override for the rh-ai MaaS portal OIDC integration.
+portalAuth:
+  enabled: true
+  host: rh-ai.apps.sno-02.workerbm1.example.com
+  labPurpose: "SNO-02 rh-ai MaaS portal OSAC OIDC integration"

@@ -1,0 +1,4 @@
+portalAuth:
+  enabled: false
+  host: ""
+  labPurpose: ""

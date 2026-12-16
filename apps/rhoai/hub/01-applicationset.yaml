@@ -169,6 +169,14 @@ spec:
                 forceString: true
         - repoURL: https://github.com/ganeshmurthy/ai-grid-cluster-gitops.git
           targetRevision: fix/sno02-maas-osac-keycloak
+          path: apps/rhoai/portal-auth
+          helm:
+            releaseName: rhoai-portal-auth
+            ignoreMissingValueFiles: true
+            valueFiles:
+              - '$values/apps/rhoai/portal-auth-{{ .name }}.yaml'
+        - repoURL: https://github.com/ganeshmurthy/ai-grid-cluster-gitops.git
+          targetRevision: fix/sno02-maas-osac-keycloak
           path: apps/rhoai/catalog
           helm:
             releaseName: rhoai-nightly-catalog

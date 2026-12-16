@@ -1708,6 +1708,10 @@ spec:
           hs.message = obj.status.errorMessage or "DSCInitialization reconciliation failed"
           return hs
         end
+        local phaseReady = obj.status.phase == "Ready"
+        local readyCondition = false
+        local available = false
+        local readyMessage = nil
         for _, condition in ipairs(obj.status.conditions) do
           if condition.type == "Degraded" and condition.status == "True" then
             hs.status = "Degraded"
@@ -1720,13 +1724,21 @@ spec:
             return hs
           end
           if condition.type == "Ready" and condition.status == "True" then
-            hs.status = "Healthy"
-            hs.message = condition.message or "DSCInitialization is ready"
-            return hs
+            readyCondition = true
+            readyMessage = condition.message
+          end
+          if condition.type == "Available" and condition.status == "True" then
+            available = true
+            readyMessage = readyMessage or condition.message
           end
         end
+        if readyCondition or (phaseReady and available) then
+          hs.status = "Healthy"
+          hs.message = readyMessage or "DSCInitialization is ready"
+          return hs
+        end
         hs.status = "Progressing"
-        hs.message = "Waiting for the DSCInitialization Ready condition"
+        hs.message = "Waiting for DSCInitialization Ready or Ready phase with Available condition"
         return hs
     - group: kuadrant.io
       kind: Kuadrant

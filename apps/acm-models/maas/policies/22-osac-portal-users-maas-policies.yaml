@@ -18,6 +18,7 @@ metadata:
 users:
   # alice (mokey) from grid-tenant-1-idp, brokered through the osac realm
   - a46ed19a-0d5b-4a2b-84ab-27609c018350
+  - alice
 ---
 # Both lab models for every portal tenant user: `dec` (external-model-dec) and
 # `facebook-opt-125m`. Also grants the MaaSAuthPolicy MaaSSubscription creation

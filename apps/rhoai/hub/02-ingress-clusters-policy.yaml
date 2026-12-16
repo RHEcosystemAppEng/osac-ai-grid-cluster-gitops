@@ -5,6 +5,7 @@ metadata:
   namespace: redhat-ai-grid
   annotations:
     argocd.argoproj.io/sync-wave: "4"
+    policy.open-cluster-management.io/refresh: "oidc-rbac-2026-12-15"
 spec:
   remediationAction: enforce
   disabled: false

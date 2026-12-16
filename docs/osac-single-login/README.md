@@ -86,8 +86,9 @@ entry is `osac=<broker>` — the
 broker is `hideOnLogin` (organization-linked) and the realm's identity-first
 routing is not active for this client, so the hint is what makes the provider
 hop land on the tenant login page instead of a dead-end password form. It also
-adds the break-glass HTPasswd IdP `lab-admin` (two IdPs are required for the
-provider-selection page to render), the `openshift-config` trust material
+adds the break-glass HTPasswd IdP `lab-admin` when its password file exists or
+`htpasswd` is available (two IdPs are required for the provider-selection page
+to render), the `openshift-config` trust material
 (ConfigMap `osac-keycloak-ca` from the hub ingress serving chain, Secret
 `osac-oidc-client-secret` from the `openshift-oauth-osac` client), the
 `lab-admin-cluster-admin` ClusterRoleBinding, and the spoke callback in the

@@ -10,10 +10,9 @@
 #      leaves the hint out and shows the OSAC realm's local login form. Defaults
 #      keep both tenant brokers; set OSAC_TENANT_IDPS="osac,osac-tenant-2=grid-tenant-2-idp"
 #      to test a local OSAC account for provider `osac` while retaining tenant 2.
-#   2. HTPasswd IdP `lab-admin` (cluster-admin break-glass). A single IdP renders
-#      a dead-end password form, so a second IdP is the minimum for provider
-#      selection to render at all.
-#   3. openshift-config trust material: ConfigMap keycloak-maas-db-ca (the hub
+#   2. Optional HTPasswd IdP `lab-admin` (cluster-admin break-glass). At least
+#      two IdPs are needed for the provider-selection page to render.
+#   3. openshift-config trust material: ConfigMap osac-keycloak-ca (the hub
 #      ingress serving chain: router-certs-default leaf + ingress-operator CA)
 #      and Secret osac-oidc-client-secret (keycloak client openshift-oauth-osac,
 #      shared by every tenant IdP).
@@ -143,29 +142,38 @@ CA=$(cat /tmp/spoke-ca.$$.pem) jq -n \
 rm -f /tmp/spoke-ca.$$.pem
 log "spoke: synchronized ConfigMap osac-keycloak-ca"
 
-# Break-glass cluster-admin via HTPasswd. Keeps an existing secret; prints the
-# password only when it first creates it. htpasswd -B = bcrypt.
+# Break-glass cluster-admin via HTPasswd. Keep an existing secret; create the
+# optional IdP when htpasswd is available. htpasswd -B = bcrypt.
+lab_admin_enabled=true
 if ! soc get secret lab-admin-htpasswd -n openshift-config >/dev/null 2>&1; then
-  command -v htpasswd >/dev/null || die "secret lab-admin-htpasswd missing and htpasswd not installed — create it elsewhere (htpasswd -bnB) or install httpd-tools"
-  pw=${LAB_ADMIN_PASSWORD:-$(openssl rand -base64 18 | tr -d '=+/' | cut -c1-20)}
-  HASH=$(htpasswd -bnB lab-admin "$pw" | tr -d '\n') jq -n \
-    '{apiVersion:"v1", kind:"Secret", type:"Opaque",
-      metadata:{name:"lab-admin-htpasswd", namespace:"openshift-config"},
-      stringData:{htpasswd:env.HASH}}' | soc apply -f - >/dev/null
-  log "spoke: created lab-admin (cluster-admin) — password: $pw (store it; reruns keep it)"
+  if command -v htpasswd >/dev/null; then
+    pw=${LAB_ADMIN_PASSWORD:-$(openssl rand -base64 18 | tr -d '=+/' | cut -c1-20)}
+    HASH=$(htpasswd -bnB lab-admin "$pw" | tr -d '\n') jq -n \
+      '{apiVersion:"v1", kind:"Secret", type:"Opaque",
+        metadata:{name:"lab-admin-htpasswd", namespace:"openshift-config"},
+        stringData:{htpasswd:env.HASH}}' | soc apply -f - >/dev/null
+    log "spoke: created lab-admin (cluster-admin) — password: $pw (store it; reruns keep it)"
+  else
+    lab_admin_enabled=false
+    log "note: skipping optional lab-admin IdP; htpasswd is unavailable and its Secret is absent"
+  fi
 else
   log "spoke: secret lab-admin-htpasswd exists, keeping its password"
 fi
-if ! soc get clusterrolebinding lab-admin-cluster-admin >/dev/null 2>&1; then
-  jq -n '{apiVersion:"rbac.authorization.k8s.io/v1", kind:"ClusterRoleBinding",
-    metadata:{name:"lab-admin-cluster-admin"},
-    roleRef:{apiGroup:"rbac.authorization.k8s.io", kind:"ClusterRole", name:"cluster-admin"},
-    subjects:[{apiGroup:"rbac.authorization.k8s.io", kind:"User", name:"lab-admin"}]}' \
-    | soc apply -f - >/dev/null
-  log "spoke: cluster-admin bound to user lab-admin"
+if [[ $lab_admin_enabled == true ]]; then
+  if ! soc get clusterrolebinding lab-admin-cluster-admin >/dev/null 2>&1; then
+    jq -n '{apiVersion:"rbac.authorization.k8s.io/v1", kind:"ClusterRoleBinding",
+      metadata:{name:"lab-admin-cluster-admin"},
+      roleRef:{apiGroup:"rbac.authorization.k8s.io", kind:"ClusterRole", name:"cluster-admin"},
+      subjects:[{apiGroup:"rbac.authorization.k8s.io", kind:"User", name:"lab-admin"}]}' \
+      | soc apply -f - >/dev/null
+    log "spoke: cluster-admin bound to user lab-admin"
+  fi
+elif (( ${#idp_names[@]} < 2 )); then
+  die "lab-admin is unavailable; configure at least two OSAC tenant IdPs"
 fi
 
-# OAuth CR: one IdP per tenant plus lab-admin. The full spec is applied, so
+# OAuth CR: one IdP per tenant plus optional lab-admin. The full spec is applied, so
 # reruns are idempotent but any hand-added provider is replaced — every IdP
 # must be listed in OSAC_TENANT_IDPS or it is dropped.
 idp_yaml=$(mktemp)
@@ -198,6 +206,16 @@ EOF
             - email
 EOF
 done
+if [[ $lab_admin_enabled == true ]]; then
+  cat >> "$idp_yaml" <<EOF
+    - name: lab-admin
+      mappingMethod: claim
+      type: HTPasswd
+      htpasswd:
+        fileData:
+          name: lab-admin-htpasswd
+EOF
+fi
 soc apply -f - >/dev/null <<EOF
 apiVersion: config.openshift.io/v1
 kind: OAuth
@@ -208,15 +226,11 @@ metadata:
 spec:
   identityProviders:
 $(cat "$idp_yaml")
-    - name: lab-admin
-      mappingMethod: claim
-      type: HTPasswd
-      htpasswd:
-        fileData:
-          name: lab-admin-htpasswd
 EOF
 rm -f "$idp_yaml"
-log "spoke: OAuth CR applied (${idp_names[*]} + lab-admin)"
+applied_idps=${idp_names[*]}
+if [[ $lab_admin_enabled == true ]]; then applied_idps+=" lab-admin"; fi
+log "spoke: OAuth CR applied ($applied_idps)"
 
 # The operator regenerates the oauth server config from the CR but does not
 # always roll the pods for every field (extraAuthorizeParameters hit this), so

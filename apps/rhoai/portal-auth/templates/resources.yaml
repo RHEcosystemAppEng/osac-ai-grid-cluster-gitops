@@ -219,8 +219,9 @@ spec:
       name: data-science-gateway
       namespace: openshift-ingress
       sectionName: https
-  hostnames:
-    - {{ $host | quote }}
+  # No hostnames: the Dashboard routes on this listener have none, and an
+  # explicit hostname would give rh-ai its own virtual host containing only
+  # this route, so every other Dashboard path would return 404.
   rules:
     - matches:
         - path:

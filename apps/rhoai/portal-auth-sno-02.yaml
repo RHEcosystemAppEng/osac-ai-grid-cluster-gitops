@@ -1,5 +1,8 @@
 # SNO-02 lab override for the rh-ai MaaS portal OIDC integration.
+# Disabled: the RHOAI Dashboard gateway's OpenShift login conflicts with it, so
+# OSAC OIDC users use the maas.apps consumer portal instead, which
+# ai-gateway-controller configures from the AITenant's spec.oidc.
 portalAuth:
-  enabled: true
+  enabled: false
   host: rh-ai.apps.sno-02.workerbm1.example.com
   labPurpose: "SNO-02 rh-ai MaaS portal OSAC OIDC integration"

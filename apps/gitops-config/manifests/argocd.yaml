@@ -1557,8 +1557,9 @@ spec:
             end
           elseif condition.type == "Enforced" then
             enforced = condition.status
-            local message = condition.message or ""
-            if condition.status == "False" or string.find(message, "partially enforced", 1, true) ~= nil then
+            -- Argo CD's Lua sandbox has no string library, so compare
+            -- Kuadrant's exact partial-enforcement message.
+            if condition.status == "False" or condition.message == "AuthPolicy has been partially enforced" then
               hs.status = "Degraded"
               hs.message = condition.message or "AuthPolicy is not fully enforced"
               return hs

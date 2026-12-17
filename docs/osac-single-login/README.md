@@ -69,12 +69,6 @@ often `maas-db`).
 
 ### rh-ai MaaS portal direct OSAC OIDC (SNO-02 lab)
 
-> **Disabled.** The RHOAI Dashboard gateway's OpenShift login (`kube-auth-proxy`)
-> runs in front of this proxy and conflicts with it. OSAC OIDC users sign in at
-> `https://maas.apps.<site>/maas-portal/`, the consumer portal that
-> ai-gateway-controller builds from the AITenant's `spec.oidc`. The `rh-ai`
-> Dashboard `/maas-portal` keeps its OpenShift login.
-
 The opt-in `apps/rhoai/portal-auth` source adds a dedicated OIDC proxy and an
 AuthPolicy for the Dashboard-owned `/maas-portal` route. It is enabled only by
 `apps/rhoai/portal-auth-sno-02.yaml` for SNO-02's `rh-ai` host. The proxy uses

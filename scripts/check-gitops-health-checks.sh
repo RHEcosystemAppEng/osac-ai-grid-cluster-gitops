@@ -109,6 +109,7 @@ metallb.io	L2Advertisement
 metallb.io	MetalLB
 monitoring.coreos.com	ServiceMonitor
 monitoring.rhobs	ScrapeConfig
+networking.istio.io	DestinationRule
 opendatahub.io	OdhDashboardConfig
 policy.open-cluster-management.io	PlacementBinding
 policy.open-cluster-management.io	Policy

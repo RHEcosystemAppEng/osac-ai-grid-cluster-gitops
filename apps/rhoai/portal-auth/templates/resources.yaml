@@ -26,6 +26,31 @@ spec:
       protocol: TCP
       targetPort: metrics
 ---
+# The proxy serves only HTTPS on 4180 (service-CA certificate), so the
+# Dashboard gateway must originate TLS to it, as ai-gateway-controller does for
+# the maas.apps portal proxy.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: maas-rhai-consumer-portal-auth-proxy-backend-tls
+  namespace: openshift-ingress
+  annotations:
+    ai-grid.lab/purpose: {{ $purpose | quote }}
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: maas-rhai-consumer-portal-auth-proxy
+    app.kubernetes.io/part-of: maas-consumer-portal
+spec:
+  host: maas-rhai-consumer-portal-auth-proxy.redhat-ai-gateway-infra.svc.cluster.local
+  trafficPolicy:
+    portLevelSettings:
+      - port:
+          number: 4180
+        tls:
+          mode: SIMPLE
+          caCertificates: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+          sni: maas-rhai-consumer-portal-auth-proxy.redhat-ai-gateway-infra.svc.cluster.local
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:

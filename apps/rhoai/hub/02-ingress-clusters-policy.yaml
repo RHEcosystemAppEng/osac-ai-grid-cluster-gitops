@@ -27,7 +27,7 @@ spec:
             include:
               - kuadrant-system
           object-templates-raw: |
-            {{hub- $homeCA := fromSecret "maas-db" "maas-osac-client-secret" "ca.crt" hub | base64dec | trim hub}}
+            {{hub- $homeCA := fromSecret "maas-db" "maas-osac-client-secret" "ca.crt" | base64dec | trim hub}}
             {{hub- if $homeCA hub}}
             # Its own key: Authorino mounts this ConfigMap in one directory with
             # odh-trusted-ca-bundle, whose key is ca-bundle.crt, and a second
@@ -107,7 +107,7 @@ spec:
             include:
               - redhat-ai-gateway-infra
           object-templates-raw: |
-            {{hub- $homeCA := fromSecret "maas-db" "maas-osac-client-secret" "ca.crt" hub | base64dec | trim hub}}
+            {{hub- $homeCA := fromSecret "maas-db" "maas-osac-client-secret" "ca.crt" | base64dec | trim hub}}
             {{hub- if $homeCA hub}}
             - complianceType: mustonlyhave
               objectDefinition:

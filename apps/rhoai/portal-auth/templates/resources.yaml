@@ -76,7 +76,8 @@ spec:
             - --set-xauthrequest=true
             - --use-system-trust-store=true
             - --ssl-insecure-skip-verify=false
-            - --redirect-url=https://{{ $host }}/oauth2/callback
+            - --proxy-prefix=/maas-portal/oauth2
+            - --redirect-url=https://{{ $host }}/maas-portal/oauth2/callback
             - --cookie-name=_maas_rhai_consumer_proxy
             - --cookie-expire=6h0m0s
             - --cookie-refresh=4m0s
@@ -199,7 +200,7 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: /oauth2
+            value: /maas-portal/oauth2
       backendRefs:
         - group: ""
           kind: Service
@@ -246,7 +247,7 @@ spec:
           rego: |
             allow = identity.authenticated
 
-            login_location := sprintf("/oauth2/start?rd=%s", [urlquery.encode(input.context.request.http.path)])
+            login_location := sprintf("/maas-portal/oauth2/start?rd=%s", [urlquery.encode(input.context.request.http.path)])
 
             application_cookies := concat("; ", [entry |
               raw := split(object.get(input.context.request.http.headers, "cookie", "" ), ";")[_]
@@ -311,7 +312,7 @@ spec:
               cookie != ""
               response := http.send({
                 "method": "GET",
-                "url": "https://maas-rhai-consumer-portal-auth-proxy.redhat-ai-gateway-infra.svc.cluster.local:4180/oauth2/auth",
+                "url": "https://maas-rhai-consumer-portal-auth-proxy.redhat-ai-gateway-infra.svc.cluster.local:4180/maas-portal/oauth2/auth",
                 "headers": {"Cookie": cookie},
                 "tls_ca_cert_file": "/etc/pki/tls/certs/service-ca.crt",
                 "timeout": "2s",
@@ -384,7 +385,7 @@ spec:
           Cache-Control:
             value: no-store
           Location:
-            expression: "has(auth.authorization) && 'session-and-identity' in auth.authorization ? auth.authorization['session-and-identity'].login_location : '/oauth2/start?rd=%2Fmaas-portal%2F'"
+            expression: "has(auth.authorization) && 'session-and-identity' in auth.authorization ? auth.authorization['session-and-identity'].login_location : '/maas-portal/oauth2/start?rd=%2Fmaas-portal%2F'"
         message:
           value: Redirecting to login
 {{- end }}

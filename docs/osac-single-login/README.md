@@ -72,7 +72,9 @@ often `maas-db`).
 The opt-in `apps/rhoai/portal-auth` source adds a dedicated OIDC proxy and an
 AuthPolicy for the Dashboard-owned `/maas-portal` route. It is enabled only by
 `apps/rhoai/portal-auth-sno-02.yaml` for SNO-02's `rh-ai` host. The proxy uses
-the OSAC realm's `maas-osac` client; `/oauth2/callback` must be present in that
+the OSAC realm's `maas-osac` client under `/maas-portal/oauth2`, because the
+Dashboard's own OpenShift login already owns `/oauth2` on the same host.
+`https://<rh-ai host>/maas-portal/oauth2/callback` must be present in that
 client's redirect URIs. The policy checks the proxy session and forwards the
 OSAC access token and identity claims to the portal backend. The separate
 `maas.apps` consumer-portal flow is unchanged.

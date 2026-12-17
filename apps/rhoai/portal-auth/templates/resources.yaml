@@ -85,6 +85,7 @@ spec:
             - --cookie-samesite=lax
             - --provider-ca-file=/etc/pki/odh-trusted-ca/ca-bundle.crt
             - --provider-ca-file=/etc/pki/odh-trusted-ca/odh-ca-bundle.crt
+            - --provider-ca-file=/etc/pki/osac-ca/home-keycloak-ca.crt
           env:
             - name: OAUTH2_PROXY_CLIENT_ID
               valueFrom:
@@ -138,6 +139,9 @@ spec:
             - name: trusted-ca
               mountPath: /etc/pki/odh-trusted-ca
               readOnly: true
+            - name: home-keycloak-ca
+              mountPath: /etc/pki/osac-ca
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -148,6 +152,9 @@ spec:
           configMap:
             name: odh-trusted-ca-bundle
             optional: true
+        - name: home-keycloak-ca
+          configMap:
+            name: home-keycloak-ca
         - name: tmp
           emptyDir:
             medium: Memory

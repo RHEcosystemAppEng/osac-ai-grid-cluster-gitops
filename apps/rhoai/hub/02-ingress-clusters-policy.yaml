@@ -5,7 +5,7 @@ metadata:
   namespace: redhat-ai-grid
   annotations:
     argocd.argoproj.io/sync-wave: "4"
-    policy.open-cluster-management.io/refresh: "oidc-rbac-6e441a7"
+    policy.open-cluster-management.io/refresh: "portal-auth-ca-787dcba"
 spec:
   remediationAction: enforce
   disabled: false
@@ -91,6 +91,41 @@ spec:
                   trustedCABundle:
                     customCABundle: {{ $customCA | toRawJson }}
             {{- end }}
+            {{hub- end hub}}
+
+    # The portal OIDC proxy runs outside kuadrant-system. Give it the same
+    # sealed OSAC Keycloak CA that Authorino uses, under a dedicated key/path.
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: rhoai-portal-auth-home-keycloak-ca
+        spec:
+          remediationAction: enforce
+          severity: high
+          namespaceSelector:
+            include:
+              - redhat-ai-gateway-infra
+          object-templates-raw: |
+            {{hub- $homeCA := fromSecret "maas-db" "maas-osac-client-secret" "ca.crt" hub | base64dec | trim hub}}
+            {{hub- if $homeCA hub}}
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: v1
+                kind: ConfigMap
+                metadata:
+                  name: home-keycloak-ca
+                  namespace: redhat-ai-gateway-infra
+                binaryData:
+                  home-keycloak-ca.crt: '{{hub $homeCA | base64enc hub}}'
+            {{hub- else hub}}
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: v1
+                kind: ConfigMap
+                metadata:
+                  name: home-keycloak-ca
+                  namespace: redhat-ai-gateway-infra
             {{hub- end hub}}
 
     - objectDefinition:

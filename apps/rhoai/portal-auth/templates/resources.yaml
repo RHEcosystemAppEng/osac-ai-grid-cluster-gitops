@@ -336,55 +336,55 @@ spec:
               }
             } else = {"authenticated": false}
         priority: 0
-  response:
-    success:
-      headers:
-        authorization:
-          metrics: false
-          plain:
-            expression: auth.authorization["session-and-identity"].identity.authorization
-          priority: 0
-        cookie:
-          metrics: false
-          plain:
-            expression: auth.authorization["session-and-identity"].application_cookies
-          priority: 0
-        x-auth-request-email:
-          metrics: false
-          plain:
-            expression: auth.authorization["session-and-identity"].identity.email
-          priority: 0
-        x-auth-request-user:
-          metrics: false
-          plain:
-            expression: auth.authorization["session-and-identity"].identity.username
-          priority: 0
-        x-forwarded-access-token:
-          metrics: false
-          plain:
-            expression: auth.authorization["session-and-identity"].identity.id_token
-          priority: 0
-        x-forwarded-id-token:
-          metrics: false
-          plain:
-            expression: auth.authorization["session-and-identity"].identity.id_token
-          priority: 0
-        x-maas-identity:
-          metrics: false
-          plain:
-            expression: auth.authorization["session-and-identity"].identity_header
-          priority: 0
-    unauthenticated:
-      code: 401
-      message:
-        value: Invalid bearer token
-    unauthorized:
-      code: 302
-      headers:
-        Cache-Control:
-          value: no-store
-        Location:
-          expression: "has(auth.authorization) && 'session-and-identity' in auth.authorization ? auth.authorization['session-and-identity'].login_location : '/oauth2/start?rd=%2Fmaas-portal%2F'"
-      message:
-        value: Redirecting to login
+    response:
+      success:
+        headers:
+          authorization:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.authorization
+            priority: 0
+          cookie:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].application_cookies
+            priority: 0
+          x-auth-request-email:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.email
+            priority: 0
+          x-auth-request-user:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.username
+            priority: 0
+          x-forwarded-access-token:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.id_token
+            priority: 0
+          x-forwarded-id-token:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.id_token
+            priority: 0
+          x-maas-identity:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity_header
+            priority: 0
+      unauthenticated:
+        code: 401
+        message:
+          value: Invalid bearer token
+      unauthorized:
+        code: 302
+        headers:
+          Cache-Control:
+            value: no-store
+          Location:
+            expression: "has(auth.authorization) && 'session-and-identity' in auth.authorization ? auth.authorization['session-and-identity'].login_location : '/oauth2/start?rd=%2Fmaas-portal%2F'"
+        message:
+          value: Redirecting to login
 {{- end }}

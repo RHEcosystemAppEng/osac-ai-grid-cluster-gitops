@@ -222,15 +222,24 @@ spec:
     group: gateway.networking.k8s.io
     kind: HTTPRoute
     name: maas-portal
+  # The OIDC proxy's own login endpoints sit under /maas-portal and must
+  # reach it without a session.
+  when:
+    - predicate: "!request.path.startsWith('/maas-portal/oauth2')"
   rules:
     authentication:
+      # The Dashboard gateway's OpenShift login injects an opaque OpenShift
+      # bearer token for signed-in users, so only JWT-shaped bearer tokens are
+      # validated directly; everything else uses the OSAC proxy session.
       browser:
         anonymous: {}
         metrics: false
         priority: 1
         when:
-          - predicate: "!has(request.headers.authorization)"
+          - predicate: "!has(request.headers.authorization) || !request.headers.authorization.startsWith('Bearer ey')"
       direct-jwt:
+        when:
+          - predicate: "has(request.headers.authorization) && request.headers.authorization.startsWith('Bearer ey')"
         credentials:
           authorizationHeader:
             prefix: Bearer

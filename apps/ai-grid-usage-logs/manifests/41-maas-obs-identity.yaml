@@ -5,7 +5,9 @@
 #
 # This Policy:
 #   1. Runs maas-obs-identity-proxy (password-grant as maas-obs-user / admin-equivalent).
-#      Requires Keycloak client maas-osac directAccessGrantsEnabled=true (osac-realm.json).
+#      Requires Keycloak client maas-osac directAccessGrantsEnabled=true in the OSAC
+#      Keycloak, the issuer the AITenant trusts. maas-api's organization-wide usage
+#      view also needs the user's token to carry org_id and roles: ["admins"].
 #      with correct TLS SNI to the in-cluster Gateway Service
 #   2. Owns portal PersesDatasources as ai-grid-lab (not maas-controller) so the
 #      controller skips them ("skipping unowned Portal usage-log copy")
@@ -295,7 +297,7 @@ spec:
                           command: ["python3", "/opt/app/proxy.py"]
                           env:
                             - name: OIDC_TOKEN_URL
-                              value: https://keycloak-maas-db.apps.sno-01.workerbm1.example.com/realms/osac/protocol/openid-connect/token
+                              value: https://keycloak-keycloak.apps.sno-01.maas-lab.example.com/realms/osac/protocol/openid-connect/token
                             - name: OIDC_CLIENT_ID
                               valueFrom:
                                 secretKeyRef:

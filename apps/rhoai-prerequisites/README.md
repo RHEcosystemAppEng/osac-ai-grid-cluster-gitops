@@ -35,6 +35,9 @@ grid-bootstrap image from the same registry. Other managed clusters get nothing:
 - temporary cert-manager permissions for the OpenTelemetry operator on enabled Grid sites
   with role `ingress`, `inference` or `combined`, including an enabled hub, and a one-time
   OTel restart once cert-manager and those permissions are usable.
+- temporary Cluster Observability Operator authorization for the RHOAI controllers that write
+  their own Perses dashboards, on enabled Grid sites with role `ingress`, `inference` or
+  `combined`; see [COO Perses authorization compatibility](#coo-perses-authorization-compatibility).
 - the catalog ServiceAccount's `imagePullSecrets` wiring is managed by
   `apps/rhoai/catalog`; OLM does not update an already-created catalog
   ServiceAccount when `CatalogSource.spec.secrets` changes.
@@ -236,6 +239,34 @@ Retire the workaround only after equivalent product-owned access is verified.
 The policy retains its RBAC and the Subscription's env var on deletion or deselection.
 During retirement, remove the compatibility ClusterRoleBinding and ClusterRole through
 GitOps. The leftover env var has no effect.
+
+## COO Perses authorization compatibility
+
+Cluster Observability Operator 1.5.7 adds the `authorize-cr-writes.observability.openshift.io`
+ValidatingAdmissionPolicy. A create, update or delete of a `perses.dev` `PersesDashboard` or
+`PersesDatasource` is denied unless the requester also holds that verb on the same resource in
+the `authorization.observability.openshift.io` group, in the object's namespace. Those
+resources are virtual: they exist only for the authorizer check, so `oc auth can-i` reports
+them as unknown and returns `no`; use a SubjectAccessReview to verify.
+
+RHOAI 3.6 does not grant this to the controllers that apply its dashboards in
+`redhat-ods-monitoring`, so after COO upgrades:
+
+- the KServe module controller (`redhat-ods-applications/kserve-module-controller-manager`)
+  cannot patch `dashboard-2-llm-d-traffic-admin`. The `default-kserve` component and the
+  DataScienceCluster report `KserveReady=False`, `ai-grid-ready` turns NonCompliant, and the
+  site drops out of model placement;
+- `maas-controller` cannot apply `dashboard-3-maas-usage-admin`, and its self-deployment
+  reconcile fails.
+
+`17-coo-perses-authz-policy.yaml` grants both ServiceAccounts `create`, `update` and `delete`
+on those resources with a Role in `redhat-ods-monitoring`. The Policy stays NonCompliant until
+RHOAI creates that namespace. Controllers already in backoff can take several minutes to retry;
+deleting the controller pod forces it (OLM reverts `rollout restart` on operator-owned
+Deployments).
+
+Retire the workaround once RHOAI ships equivalent access, removing the Role and RoleBinding
+through GitOps; the policy retains them on deletion or deselection.
 
 ## Shared Limitador Redis
 

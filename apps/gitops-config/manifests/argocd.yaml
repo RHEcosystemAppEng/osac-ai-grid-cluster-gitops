@@ -1605,6 +1605,14 @@ spec:
             hs.message = condition.message or "DSCInitialization is ready"
             return hs
           end
+          -- ODH builds differ: some emit Ready, others only Available plus
+          -- Progressing/Degraded. Available=True with this loop's earlier
+          -- Progressing/Degraded checks means reconciled and healthy.
+          if condition.type == "Available" and condition.status == "True" then
+            hs.status = "Healthy"
+            hs.message = condition.message or "DSCInitialization is available"
+            return hs
+          end
         end
         hs.status = "Progressing"
         hs.message = "Waiting for the DSCInitialization Ready condition"

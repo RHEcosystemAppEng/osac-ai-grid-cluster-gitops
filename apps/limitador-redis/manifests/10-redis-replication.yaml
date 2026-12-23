@@ -42,8 +42,11 @@ spec:
     #   name: limitador-redis-auth
     #   key: password
     resources:
+      # ai-dev07's workers run at 99% CPU requests; a dev-grid rate-limiter
+      # counter store needs nowhere near a full core. 250m lets the monitoring
+      # and Perses pods schedule. Raise if limiting shows latency.
       requests:
-        cpu: "1"
+        cpu: 250m
         memory: 512Mi
       limits:
         cpu: "4"

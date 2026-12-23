@@ -1,3 +1,11 @@
+# COO's ValidatingAdmissionPolicy authorize-cr-writes.observability.openshift.io
+# requires the RHOAI operator to hold write on the virtual
+# <kind>.authorization.observability.openshift.io resources; without this grant
+# the DSCInitialization dashboard/kserve modules fail every apply.
+cooPersesAuthorization:
+  enabled: true
+  operatorServiceAccount: redhat-ods-operator-controller-manager
+
 refresh:
   enabled: true
   package: rhods-operator

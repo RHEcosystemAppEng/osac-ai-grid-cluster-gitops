@@ -1,0 +1,42 @@
+{{- if .Values.cooPersesAuthorization.enabled }}
+# COO 1.5+ guards Perses custom resources with a ValidatingAdmissionPolicy
+# (authorize-cr-writes.observability.openshift.io). It admits a write only when
+# the caller also holds the same verb on the virtual resource
+# <kind>.authorization.observability.openshift.io in the target namespace.
+# The RHOAI operator (rhods-operator) deploys its dashboards into
+# redhat-ods-monitoring without that grant, so its DSCInitialization's
+# dashboard/kserve modules fail on every apply. Grant the operator the write
+# it needs. The chart owns COO on spokes and RHACM owns it on the hub, so this
+# renders on every site that runs the RHOAI app.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rhods-operator-perses-dashboard-writer
+  namespace: redhat-ods-monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    ai-grid.lab/purpose: coo-perses-authorization
+rules:
+  - apiGroups: ["authorization.observability.openshift.io"]
+    resources: ["persesdashboards", "persesdatasources", "perses"]
+    verbs: ["create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rhods-operator-perses-dashboard-writer
+  namespace: redhat-ods-monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  labels:
+    ai-grid.lab/purpose: coo-perses-authorization
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rhods-operator-perses-dashboard-writer
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.cooPersesAuthorization.operatorServiceAccount }}
+    namespace: redhat-ods-operator
+{{- end }}

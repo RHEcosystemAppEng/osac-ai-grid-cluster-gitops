@@ -108,7 +108,8 @@ Delivered by the acm Argo app ([apps/acm/manifests](../../../apps/acm/manifests)
 3. MultiClusterHub with an empty spec. The hub registers itself as local-cluster.
 4. A ManagedClusterSetBinding for global, a Placement over global, and ClusterManagementAddOns governance-policy-framework, config-policy-controller, and governance-standalone-hub-templating installed through that Placement. Every cluster then runs policies and can resolve hub templates, the hub included.
 5. The search-collector Policy ([apps/acm/manifests/search](../../../apps/acm/manifests/search)), placed on the hub only. It creates ACM Search's `search-collector` ManagedClusterAddOn in the namespace of every managed cluster but the hub, so Search indexes the spokes; the provider console reads their GPUs and MaaSSubscriptions through it. The hub runs its own collector. ACM's own ClusterManagementAddOn stays as the MultiClusterHub operator applies it (installStrategy Manual, which that operator restores on every reconcile), and a cluster with a KlusterletAddonConfig is left to it. Deleting the Policy removes the add-ons it created.
-6. Import each spoke. It joins the global set. See [cluster onboarding](../cluster-onboarding/README.md):
+6. The `search-search-api` Route ([apps/acm/manifests/search](../../../apps/acm/manifests/search)) exposes the ACM Search API service on port 4010 with reencrypt TLS and redirects insecure HTTP to HTTPS. The OpenShift router assigns its host.
+7. Import each spoke. It joins the global set. See [cluster onboarding](../cluster-onboarding/README.md):
 
 ```bash
 docs/acm/cluster-onboarding/import-managed-cluster.sh --spoke-context <spoke> --cluster-name <name>

@@ -25,11 +25,11 @@ spec:
     spec:
       project: default
       sources:
-        - repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
-          targetRevision: lab/workerbm1-dedicated-hub
+        - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+          targetRevision: deploy/ai-dev07
           ref: values
-        - repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
-          targetRevision: lab/workerbm1-dedicated-hub
+        - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+          targetRevision: deploy/ai-dev07
           path: apps/metallb/chart
           helm:
             releaseName: metallb

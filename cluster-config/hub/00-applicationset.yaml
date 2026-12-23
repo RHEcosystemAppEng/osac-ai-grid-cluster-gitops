@@ -21,8 +21,8 @@ spec:
     spec:
       project: default
       sources:
-        - repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
-          targetRevision: lab/workerbm1-dedicated-hub
+        - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+          targetRevision: deploy/ai-dev07
           path: cluster-config/chart
           helm:
             releaseName: cluster-admins
@@ -34,8 +34,8 @@ spec:
             parameters:
               - name: hubResources.enabled
                 value: '{{ eq (index .metadata.labels "local-cluster") "true" | toString }}'
-        - repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
-          targetRevision: lab/workerbm1-dedicated-hub
+        - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+          targetRevision: deploy/ai-dev07
           ref: values
       destination:
         server: '{{ if eq (index .metadata.labels "local-cluster") "true" }}https://kubernetes.default.svc{{ else }}{{ .server }}{{ end }}'

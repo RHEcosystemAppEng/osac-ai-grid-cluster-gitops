@@ -58,8 +58,8 @@ spec:
               # which rhoai-prerequisites' Policy creates.
               modelsNamespace: ai-grid-internal-models
     # What the chart doesn't hold: ACM Search access for the backend.
-    - repoURL: https://github.com/johnson2500/ai-grid-cluster-gitops.git
-      targetRevision: lab/workerbm1-dedicated-hub
+    - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+      targetRevision: deploy/ai-dev07
       path: apps/console/manifests
   destination:
     server: https://kubernetes.default.svc

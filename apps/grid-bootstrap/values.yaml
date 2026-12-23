@@ -36,6 +36,7 @@ external:
       create: true
       name: grid-ca
     ca:
-      # Preserve the existing CA while external issuance takes over identities.
-      mode: Existing
+      # ai-dev07 is a new grid: the chart generates the grid CA. The lab
+      # (workerbm1) ran mode Existing because its CA predated the chart.
+      mode: Generate
       secretName: grid-ca-key

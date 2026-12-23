@@ -1,0 +1,25 @@
+# The hub objects every repo app's Placement in open-cluster-management relies
+# on. The upstream core/policy-addons.yaml ships these alongside ACM 2.17
+# ClusterManagementAddOn specs; ai-dev07 runs ACM 5.0.2, whose operator owns the
+# ClusterManagementAddOns (and their install strategies) itself, so only the
+# ClusterSet binding and the governance Placement are needed here.
+apiVersion: cluster.open-cluster-management.io/v1beta2
+kind: ManagedClusterSetBinding
+metadata:
+  name: global
+  namespace: open-cluster-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  clusterSet: global
+---
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: policy-addons-clusters
+  namespace: open-cluster-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  clusterSets:
+    - global

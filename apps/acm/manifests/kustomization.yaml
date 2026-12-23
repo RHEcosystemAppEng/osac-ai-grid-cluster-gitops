@@ -8,6 +8,7 @@ resources:
   # manifests target ACM 2.17 and would install a second, conflicting
   # Subscription (acm-operator-subscription) in open-cluster-management.
   # - core
+  - hub-placement-prereqs.yaml
   - observability
   - search
   - submariner

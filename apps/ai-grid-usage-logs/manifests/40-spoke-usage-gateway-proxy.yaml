@@ -1,21 +1,15 @@
 # Spoke stand-in for MaaS's local Loki gateway (Service usage-gateway-http on
 # :8080, path /api/logs/v1/application). AI Grid keeps usage on the hub
-# LokiStack under the infrastructure tenant and already ships reader + writer
-# credentials. This Policy:
+# LokiStack under the infrastructure tenant and already ships the reader
+# credential. This Policy:
 #
 #   1. Copies hub reader endpoint/token/CA into redhat-ods-monitoring
 #   2. Runs an HTTPS reverse proxy behind Service usage-gateway-http
 #   3. Remaps /api/logs/v1/application -> hub /api/logs/v1/infrastructure
-#   4. Forwards Perses GETs with the reader token, and OTLP POSTs from the
-#      stock usage-logs collector with the writer token (hub-usage-logs-auth).
-#      Without POST, the collector hits 501 on this stand-in and hub Loki stays
-#      empty — Usage charts query successfully but show no data.
-#   5. Injects the OpenShift service-CA bundle MaaS Perses datasources expect
-#   6. Adds kubeadmin to rhods-admins for RHOAI admin Usage views
+#   4. Injects the OpenShift service-CA bundle MaaS Perses datasources expect
+#   5. Adds kubeadmin to rhods-admins for RHOAI admin Usage views
 #
 # Bound to Placement ai-grid-maas-usage-logs (ingress + combined).
-# Writer Secret hub-usage-logs-auth is delivered by the chart spoke Policy
-# (earlier sync wave); this Deployment mounts it for OTLP forward.
 apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
@@ -70,6 +64,11 @@ spec:
                     GETs (Perses) use the reader token. POSTs (OTLP from the stock
                     usage-logs collector) use the writer token. Both remap
                     /api/logs/v1/application -> hub /api/logs/v1/infrastructure.
+
+                    The OTel collector's OTLP/HTTP exporter gzips the protobuf body
+                    by default, so Content-Encoding MUST be forwarded along with the
+                    body, or the hub Loki parses gzip bytes as protobuf and rejects
+                    every write with 400 "proto: illegal wireType 7".
                     """
                     import os
                     import ssl
@@ -134,6 +133,12 @@ spec:
                             content_type = self.headers.get("Content-Type")
                             if content_type:
                                 headers["Content-Type"] = content_type
+                            # Forward the body's compression verbatim (OTel OTLP/HTTP
+                            # exporter defaults to gzip). Dropping this header makes
+                            # the hub Loki parse the compressed body as protobuf.
+                            content_encoding = self.headers.get("Content-Encoding")
+                            if content_encoding:
+                                headers["Content-Encoding"] = content_encoding
                             try:
                                 req = Request(upstream, data=body, headers=headers, method=method)
                                 with urlopen(req, timeout=60, context=client_ssl_context()) as resp:
@@ -259,8 +264,6 @@ spec:
                                 secretKeyRef:
                                   name: usage-logs-hub-read
                                   key: token
-                            # Writer token from the chart spoke Policy (hub-usage-logs-auth).
-                            # Required for OTLP POST; reader cannot create on the tenant.
                             - name: HUB_LOKI_WRITE_TOKEN
                               valueFrom:
                                 secretKeyRef:

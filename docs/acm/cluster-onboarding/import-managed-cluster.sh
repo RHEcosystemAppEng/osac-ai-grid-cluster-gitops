@@ -122,7 +122,11 @@ if [ -z "$hub_context" ]; then
 fi
 
 context_exists() {
-  kubectl config get-contexts -o name | grep -Fxq -- "$1"
+  # Buffer first: pipefail + grep -q can SIGPIPE kubectl mid-write on a large
+  # kubeconfig and fail the whole check (see check-hub-ready.sh).
+  local contexts
+  contexts=$(kubectl config get-contexts -o name) || return 1
+  [[ $'\n'"$contexts"$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
 context_exists "$hub_context" || die "hub context not found: $hub_context"

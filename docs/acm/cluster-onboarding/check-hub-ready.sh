@@ -50,7 +50,12 @@ done
 [ -n "$hub_context" ] || hub_context=$(kubectl config current-context) || die "cannot determine current context"
 
 context_exists() {
-  kubectl config get-contexts -o name | grep -Fxq -- "$1"
+  # Buffer the context list first: piping into grep -q lets grep exit on the
+  # first match while kubectl is still writing, and with pipefail the SIGPIPE
+  # fails the whole check on a kubeconfig with many contexts.
+  local contexts
+  contexts=$(kubectl config get-contexts -o name) || return 1
+  [[ $'\n'"$contexts"$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
 context_exists "$hub_context" || die "hub context not found: $hub_context"

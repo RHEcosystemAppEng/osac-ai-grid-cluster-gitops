@@ -2,6 +2,11 @@
 # cluster DNS for *.apps points at the OpenShift router (not the MaaS MetalLB VIP).
 # Without a hostAlias, TLS to the VIP uses a bare IP (no SNI) and the portal BFF
 # returns 500 → "Unable to load page". Pin the gateway hostname to the VIP.
+#
+# ai-dev07 (AWS): DISABLED. There is no MetalLB VIP here — the wildcard
+# *.apps DNS resolves maas.apps.ai-dev07... to the default router, which
+# the 10-maas-default-gateway Route targets with proper SNI, so the
+# hostAlias pin to 192.168.122.220 would only break resolution.
 apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
@@ -11,7 +16,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "5"
 spec:
   remediationAction: enforce
-  disabled: false
+  disabled: true
   policy-templates:
     - objectDefinition:
         apiVersion: policy.open-cluster-management.io/v1

@@ -1,7 +1,13 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - core
+  # core (Subscription, MultiClusterHub, OperatorGroup, policy add-ons) is
+  # excluded on ai-dev07: ACM 5.0.2 is already installed there natively, with
+  # its own Subscription (advanced-cluster-management, channel release-5.0),
+  # MultiClusterHub, and governance/search add-ons all active. The repo's core
+  # manifests target ACM 2.17 and would install a second, conflicting
+  # Subscription (acm-operator-subscription) in open-cluster-management.
+  # - core
   - observability
   - search
   - submariner

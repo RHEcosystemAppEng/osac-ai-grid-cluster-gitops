@@ -3,6 +3,7 @@ clusterName: ""
 # -- Namespace where the Submariner operator is installed.
 installNamespace: submariner-operator
 # -- Use a load-balancer Service for the Submariner gateways.
-loadBalancerEnable: false
+# ai-dev07 runs on AWS: the gateways get real LoadBalancer Services.
+loadBalancerEnable: true
 # -- Number of gateway replicas.
 gateways: 2

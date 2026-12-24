@@ -1,0 +1,105 @@
+# Compatibility for RHOAI 3.6 payloads on Cluster Observability Operator 1.5.7+.
+# COO's ValidatingAdmissionPolicy authorize-cr-writes.observability.openshift.io requires a writer of
+# perses.dev PersesDashboards/PersesDatasources to also hold the same verb on the matching
+# authorization.observability.openshift.io resource. The RHOAI controllers that apply their own
+# dashboards in redhat-ods-monitoring lack that grant, so the KServe module never reports
+# KserveReady (inference/combined sites, failing ai-grid-ready) and maas-controller's
+# self-deployment reconcile fails (ingress/combined sites).
+# Retire after RHOAI ships equivalent access. See ../README.md.
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: rhoai-coo-perses-authz-compat
+  namespace: rhoai-prerequisites
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  clusterSets:
+    - global
+  # Match the RHOAI ApplicationSet's Grid membership, including an enabled hub.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchLabels:
+            ai-grid/enabled: "true"
+          matchExpressions:
+            - key: ai-grid/role
+              operator: In
+              values: [ingress, inference, combined]
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: rhoai-coo-perses-authz-compat
+  namespace: rhoai-prerequisites
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  disabled: false
+  remediationAction: enforce
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: rhoai-coo-perses-authz-compat
+        spec:
+          remediationAction: enforce
+          severity: medium
+          # RHOAI Applications retain workloads on deselection; keep their dashboard writes working too.
+          pruneObjectBehavior: None
+          # redhat-ods-monitoring is created by RHOAI; until it exists this stays NonCompliant and retries.
+          object-templates:
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: rbac.authorization.k8s.io/v1
+                kind: Role
+                metadata:
+                  name: ai-grid-coo-perses-authz-compat
+                  namespace: redhat-ods-monitoring
+                rules:
+                  # Virtual resources: COO's admission policy only runs an authorizer check against them.
+                  - apiGroups: [authorization.observability.openshift.io]
+                    resources: [persesdashboards, persesdatasources]
+                    verbs: [create, update, delete]
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: rbac.authorization.k8s.io/v1
+                kind: RoleBinding
+                metadata:
+                  name: ai-grid-coo-perses-authz-compat
+                  namespace: redhat-ods-monitoring
+                roleRef:
+                  apiGroup: rbac.authorization.k8s.io
+                  kind: Role
+                  name: ai-grid-coo-perses-authz-compat
+                subjects:
+                  # Field manager kserve-module-controller on the KServe module's PersesDashboards.
+                  - kind: ServiceAccount
+                    name: kserve-module-controller-manager
+                    namespace: redhat-ods-applications
+                  # Applies the MaaS usage dashboards from its self-deployment reconcile.
+                  - kind: ServiceAccount
+                    name: maas-controller
+                    namespace: redhat-ods-applications
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: rhoai-coo-perses-authz-compat
+  namespace: rhoai-prerequisites
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: rhoai-coo-perses-authz-compat
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: rhoai-coo-perses-authz-compat

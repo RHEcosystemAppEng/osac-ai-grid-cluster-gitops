@@ -80,6 +80,36 @@ spec:
         hs.status = "Progressing"
         hs.message = "Waiting for the ExternalSecret Ready condition"
         return hs
+    - group: bitnami.com
+      kind: SealedSecret
+      check: |
+        hs = {}
+        if obj.status == nil or obj.status.conditions == nil then
+          hs.status = "Progressing"
+          hs.message = "Waiting for SealedSecret status"
+          return hs
+        end
+        if obj.metadata.generation ~= nil and obj.status.observedGeneration ~= nil and obj.status.observedGeneration < obj.metadata.generation then
+          hs.status = "Progressing"
+          hs.message = "Waiting for the current SealedSecret generation"
+          return hs
+        end
+        for _, condition in ipairs(obj.status.conditions) do
+          if condition.type == "Synced" then
+            if condition.status == "True" then
+              hs.status = "Healthy"
+              hs.message = condition.message or "SealedSecret synchronized"
+              return hs
+            elseif condition.status == "False" then
+              hs.status = "Degraded"
+              hs.message = condition.message or "SealedSecret synchronization failed"
+              return hs
+            end
+          end
+        end
+        hs.status = "Progressing"
+        hs.message = "Waiting for the SealedSecret Synced condition"
+        return hs
     - group: operators.coreos.com
       kind: Subscription
       check: |
@@ -1455,6 +1485,96 @@ spec:
         hs.message = "Waiting for the UIPlugin to become available"
         return hs
     - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      check: |
+        hs = {}
+        if obj.status == nil or obj.status.parents == nil then
+          hs.status = "Progressing"
+          hs.message = "Waiting for HTTPRoute parent status"
+          return hs
+        end
+        local generation = obj.metadata.generation
+        for _, parent in ipairs(obj.status.parents) do
+          local accepted = nil
+          local resolvedRefs = nil
+          local current = true
+          for _, condition in ipairs(parent.conditions or {}) do
+            if condition.observedGeneration ~= nil and generation ~= nil and condition.observedGeneration < generation then
+              current = false
+            end
+            if condition.type == "Accepted" then
+              accepted = condition.status
+              if condition.status == "False" then
+                hs.status = "Degraded"
+                hs.message = condition.message or "HTTPRoute is not accepted"
+                return hs
+              end
+            elseif condition.type == "ResolvedRefs" then
+              resolvedRefs = condition.status
+              if condition.status == "False" then
+                hs.status = "Degraded"
+                hs.message = condition.message or "HTTPRoute references are unresolved"
+                return hs
+              end
+            end
+          end
+          if current and accepted == "True" and resolvedRefs == "True" then
+            hs.status = "Healthy"
+            hs.message = "HTTPRoute is accepted and references are resolved"
+            return hs
+          end
+        end
+        hs.status = "Progressing"
+        hs.message = "Waiting for an accepted HTTPRoute with resolved references"
+        return hs
+    - group: kuadrant.io
+      kind: AuthPolicy
+      check: |
+        hs = {}
+        if obj.status == nil or obj.status.conditions == nil then
+          hs.status = "Progressing"
+          hs.message = "Waiting for AuthPolicy status"
+          return hs
+        end
+        if obj.metadata.generation ~= nil and obj.status.observedGeneration ~= nil and obj.status.observedGeneration < obj.metadata.generation then
+          hs.status = "Progressing"
+          hs.message = "Waiting for the current AuthPolicy generation"
+          return hs
+        end
+        local accepted = nil
+        local enforced = nil
+        local current = true
+        for _, condition in ipairs(obj.status.conditions) do
+          if condition.observedGeneration ~= nil and obj.metadata.generation ~= nil and condition.observedGeneration < obj.metadata.generation then
+            current = false
+          end
+          if condition.type == "Accepted" then
+            accepted = condition.status
+            if condition.status == "False" then
+              hs.status = "Degraded"
+              hs.message = condition.message or "AuthPolicy is not accepted"
+              return hs
+            end
+          elseif condition.type == "Enforced" then
+            enforced = condition.status
+            -- Argo CD's Lua sandbox has no string library, so compare
+            -- Kuadrant's exact partial-enforcement message.
+            if condition.status == "False" or condition.message == "AuthPolicy has been partially enforced" then
+              hs.status = "Degraded"
+              hs.message = condition.message or "AuthPolicy is not fully enforced"
+              return hs
+            end
+          end
+        end
+        if current and accepted == "True" and enforced == "True" then
+          hs.status = "Healthy"
+          hs.message = "AuthPolicy is accepted and enforced"
+          return hs
+        end
+        hs.status = "Progressing"
+        hs.message = "Waiting for AuthPolicy acceptance and enforcement"
+        return hs
+    - group: gateway.networking.k8s.io
       kind: Gateway
       check: |
         hs = {}
@@ -1589,6 +1709,10 @@ spec:
           hs.message = obj.status.errorMessage or "DSCInitialization reconciliation failed"
           return hs
         end
+        local phaseReady = obj.status.phase == "Ready"
+        local readyCondition = false
+        local available = false
+        local readyMessage = nil
         for _, condition in ipairs(obj.status.conditions) do
           if condition.type == "Degraded" and condition.status == "True" then
             hs.status = "Degraded"
@@ -1601,9 +1725,12 @@ spec:
             return hs
           end
           if condition.type == "Ready" and condition.status == "True" then
-            hs.status = "Healthy"
-            hs.message = condition.message or "DSCInitialization is ready"
-            return hs
+            readyCondition = true
+            readyMessage = condition.message
+          end
+          if condition.type == "Available" and condition.status == "True" then
+            available = true
+            readyMessage = readyMessage or condition.message
           end
           -- ODH builds differ: some emit Ready, others only Available plus
           -- Progressing/Degraded. Available=True with this loop's earlier
@@ -1614,8 +1741,13 @@ spec:
             return hs
           end
         end
+        if readyCondition or (phaseReady and available) then
+          hs.status = "Healthy"
+          hs.message = readyMessage or "DSCInitialization is ready"
+          return hs
+        end
         hs.status = "Progressing"
-        hs.message = "Waiting for the DSCInitialization Ready condition"
+        hs.message = "Waiting for DSCInitialization Ready or Ready phase with Available condition"
         return hs
     - group: kuadrant.io
       kind: Kuadrant

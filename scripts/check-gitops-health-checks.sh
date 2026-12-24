@@ -54,6 +54,7 @@ cat > "$external" <<'EOF'
 admissionregistration.k8s.io	ValidatingAdmissionPolicy
 admissionregistration.k8s.io	ValidatingAdmissionPolicyBinding
 apiextensions.k8s.io	CustomResourceDefinition
+bitnami.com	SealedSecret
 dscinitialization.opendatahub.io	DSCInitialization
 gateway.networking.k8s.io	GatewayClass
 grid.praxis.fast	GridNetwork
@@ -101,12 +102,14 @@ admissionregistration.k8s.io	ValidatingAdmissionPolicy
 admissionregistration.k8s.io	ValidatingAdmissionPolicyBinding
 argoproj.io	AppProject
 config.openshift.io	ImageDigestMirrorSet
+gateway.networking.k8s.io	ReferenceGrant
 grid.praxis.fast	GridSite
 metallb.io	IPAddressPool
 metallb.io	L2Advertisement
 metallb.io	MetalLB
 monitoring.coreos.com	ServiceMonitor
 monitoring.rhobs	ScrapeConfig
+networking.istio.io	DestinationRule
 opendatahub.io	OdhDashboardConfig
 policy.open-cluster-management.io	PlacementBinding
 policy.open-cluster-management.io	Policy

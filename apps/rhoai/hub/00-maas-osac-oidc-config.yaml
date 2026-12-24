@@ -7,4 +7,5 @@ metadata:
     ai-grid.lab/purpose: "MaaS OIDC issuer for OSAC Keycloak integration"
     argocd.argoproj.io/sync-wave: "3"
 data:
-  issuerUrl: https://keycloak-keycloak.apps.sno-01.maas-lab.example.com/realms/osac
+  # ai-dev07: Keycloak runs in maas-db on the hub; issuer is dev07's own realm.
+  issuerUrl: https://keycloak-maas-db.apps.ai-dev07.kni.syseng.devcluster.openshift.com/realms/osac

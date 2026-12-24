@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  # GitOps persistence for the OSAC hub federation (OSAC-8563): the OAuth IdP,
+  # the provider-admin ClusterRoleBinding, and the BFF OAuthClient that were
+  # applied live on ai-dev07. Discovered automatically by the bootstrap
+  # ApplicationSet.
+  name: osac-federation
+  namespace: openshift-gitops
+  annotations:
+    # After sealed-secrets and the console (the CRB's ClusterRole comes from
+    # the console chart).
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+    targetRevision: deploy/ai-dev07
+    path: apps/osac-federation/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: openshift-config
+  syncPolicy:
+    # prune: false on purpose -- this app owns the cluster's login
+    # configuration; deleting the app must not remove the OAuth IdPs and lock
+    # everyone out. selfHeal corrects drift, which is the point of persisting.
+    automated:
+      prune: false
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+    syncOptions:
+      - SkipDryRunOnMissingResource=true

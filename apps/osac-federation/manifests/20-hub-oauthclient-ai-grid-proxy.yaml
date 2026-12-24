@@ -1,0 +1,19 @@
+# OAuthClient for the provider-console BFF's hub-OAuth silent login (PKCE).
+# DELIBERATELY WITHOUT the `secret` value: secrets are never committed. The
+# BFF's copy lives in Secret ai-grid-hub-oauth (console namespace), minted by
+# scripts/osac-single-login/bff-hub-oauth-secret.sh. Argo does not manage
+# untracked fields, so an existing live value is left alone; on a fresh cluster
+# set it with:
+#   oc patch oauthclient ai-grid-proxy --type=merge \
+#     -p '{"secret":"<same value as ai-grid-hub-oauth/clientSecret>"}'
+---
+apiVersion: oauth.openshift.io/v1
+kind: OAuthClient
+metadata:
+  name: ai-grid-proxy
+  annotations:
+    argocd.argoproj.io/sync-wave: '20'
+    ai-grid.lab/purpose: osac-hub-federation
+grantMethod: auto
+redirectURIs:
+- https://ai-grid-provider-console-ai-grid-provider-console.apps.ai-dev07.kni.syseng.devcluster.openshift.com/oauth/callback

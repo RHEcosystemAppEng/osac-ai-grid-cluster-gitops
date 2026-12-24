@@ -19,9 +19,68 @@ spec:
       # Thanos rejects a 5m retention under 10 days, the 1h downsampling window, and the compactor never starts.
       retentionResolution5m: 14d
       retentionResolution1h: 14d
-    # Default sts size was 6, making node drain challenging
+    # ai-dev07 sizing: the hub's three workers are shared with the combined
+    # RHOAI profile, and MCO's defaults (~13 cores of requests across the thanos
+    # stack) never schedule. Trim every component to single replicas with dev-
+    # sized requests so the observability stack actually runs. Raise these on a
+    # hub with dedicated capacity.
     receive:
-      replicas: 2
+      replicas: 1
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+    query:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+    queryFrontend:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+    queryFrontendMemcached:
+      replicas: 1
+    rule:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+    store:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+    storeMemcached:
+      replicas: 1
+    observatoriumAPI:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+    rbacQueryProxy:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+    compact:
+      resources:
+        requests:
+          cpu: 150m
+          memory: 512Mi
+    alertmanager:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
   capabilities:
     platform:
       metrics:

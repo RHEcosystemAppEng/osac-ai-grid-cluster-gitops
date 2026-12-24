@@ -169,6 +169,14 @@ spec:
                 forceString: true
         - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
           targetRevision: deploy/ai-dev07
+          path: apps/rhoai/portal-auth
+          helm:
+            releaseName: rhoai-portal-auth
+            ignoreMissingValueFiles: true
+            valueFiles:
+              - '$values/apps/rhoai/portal-auth-{{ .name }}.yaml'
+        - repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+          targetRevision: deploy/ai-dev07
           path: apps/rhoai/catalog
           helm:
             releaseName: rhoai-nightly-catalog

@@ -1,0 +1,426 @@
+{{- if .Values.portalAuth.enabled }}
+{{- $host := required "portalAuth.host is required when enabled" .Values.portalAuth.host }}
+{{- $purpose := required "portalAuth.labPurpose is required when enabled" .Values.portalAuth.labPurpose }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: maas-rhai-consumer-portal-auth-proxy
+  namespace: redhat-ai-gateway-infra
+  annotations:
+    ai-grid.lab/purpose: {{ $purpose | quote }}
+    argocd.argoproj.io/sync-wave: "0"
+    service.beta.openshift.io/serving-cert-secret-name: maas-rhai-consumer-portal-auth-proxy-tls
+  labels:
+    app.kubernetes.io/name: maas-rhai-consumer-portal-auth-proxy
+    app.kubernetes.io/part-of: maas-consumer-portal
+spec:
+  selector:
+    app.kubernetes.io/name: maas-rhai-consumer-portal-auth-proxy
+  ports:
+    - name: https
+      port: 4180
+      protocol: TCP
+      targetPort: https
+    - name: metrics
+      port: 9000
+      protocol: TCP
+      targetPort: metrics
+---
+# The proxy serves only HTTPS on 4180 (service-CA certificate), so the
+# Dashboard gateway must originate TLS to it, as ai-gateway-controller does for
+# the maas.apps portal proxy.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: maas-rhai-consumer-portal-auth-proxy-backend-tls
+  namespace: openshift-ingress
+  annotations:
+    ai-grid.lab/purpose: {{ $purpose | quote }}
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: maas-rhai-consumer-portal-auth-proxy
+    app.kubernetes.io/part-of: maas-consumer-portal
+spec:
+  host: maas-rhai-consumer-portal-auth-proxy.redhat-ai-gateway-infra.svc.cluster.local
+  trafficPolicy:
+    portLevelSettings:
+      - port:
+          number: 4180
+        tls:
+          mode: SIMPLE
+          caCertificates: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+          sni: maas-rhai-consumer-portal-auth-proxy.redhat-ai-gateway-infra.svc.cluster.local
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maas-rhai-consumer-portal-auth-proxy
+  namespace: redhat-ai-gateway-infra
+  annotations:
+    ai-grid.lab/purpose: {{ $purpose | quote }}
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: maas-rhai-consumer-portal-auth-proxy
+    app.kubernetes.io/part-of: maas-consumer-portal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: maas-rhai-consumer-portal-auth-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: maas-rhai-consumer-portal-auth-proxy
+        app.kubernetes.io/part-of: maas-consumer-portal
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kube-auth-proxy
+          image: registry.redhat.io/rhoai/odh-kube-auth-proxy-rhel9@sha256:53174fadcfbfcf4dffb0a604a0ab1fba9d8cb63a89f21ae3471bc701021a33c2
+          imagePullPolicy: IfNotPresent
+          args:
+            - --https-address=0.0.0.0:4180
+            - --http-address=127.0.0.1:4181
+            - --metrics-address=0.0.0.0:9000
+            - --tls-cert-file=/etc/tls/private/tls.crt
+            - --tls-key-file=/etc/tls/private/tls.key
+            - --tls-min-version=TLS1.2
+            - --provider=oidc
+            - --oidc-issuer-url=https://keycloak-keycloak.apps.sno-01.maas-lab.example.com/realms/osac
+            - --scope=openid email profile
+            - --oidc-email-claim=email
+            - --oidc-groups-claim=groups
+            - --email-domain=*
+            - --upstream=static://200
+            - --reverse-proxy=true
+            - --skip-provider-button
+            - --pass-access-token=true
+            - --set-xauthrequest=true
+            - --use-system-trust-store=true
+            - --ssl-insecure-skip-verify=false
+            - --proxy-prefix=/maas-portal/oauth2
+            - --redirect-url=https://{{ $host }}/maas-portal/oauth2/callback
+            - --cookie-name=_maas_rhai_consumer_proxy
+            - --cookie-expire=6h0m0s
+            - --cookie-refresh=4m0s
+            - --cookie-secure=true
+            - --cookie-httponly=true
+            - --cookie-samesite=lax
+            - --provider-ca-file=/etc/pki/odh-trusted-ca/ca-bundle.crt
+            - --provider-ca-file=/etc/pki/odh-trusted-ca/odh-ca-bundle.crt
+            - --provider-ca-file=/etc/pki/osac-ca/home-keycloak-ca.crt
+          env:
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: maas-consumer-portal-auth-proxy-creds
+                  key: OAUTH2_PROXY_CLIENT_ID
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: maas-consumer-portal-auth-proxy-creds
+                  key: OAUTH2_PROXY_CLIENT_SECRET
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: maas-consumer-portal-auth-proxy-creds
+                  key: OAUTH2_PROXY_COOKIE_SECRET
+          ports:
+            - name: https
+              containerPort: 4180
+              protocol: TCP
+            - name: metrics
+              containerPort: 9000
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: https
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: https
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/tls/private
+              readOnly: true
+            - name: trusted-ca
+              mountPath: /etc/pki/odh-trusted-ca
+              readOnly: true
+            - name: home-keycloak-ca
+              mountPath: /etc/pki/osac-ca
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tls
+          secret:
+            secretName: maas-rhai-consumer-portal-auth-proxy-tls
+        - name: trusted-ca
+          configMap:
+            name: odh-trusted-ca-bundle
+            optional: true
+        - name: home-keycloak-ca
+          configMap:
+            name: home-keycloak-ca
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 10Mi
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: maas-rhai-consumer-portal-auth-proxy
+  namespace: redhat-ai-gateway-infra
+  annotations:
+    ai-grid.lab/purpose: {{ $purpose | quote }}
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: redhat-ods-applications
+  to:
+    - group: ""
+      kind: Service
+      name: maas-rhai-consumer-portal-auth-proxy
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: maas-rhai-consumer-portal-oauth2
+  namespace: redhat-ods-applications
+  annotations:
+    ai-grid.lab/purpose: {{ $purpose | quote }}
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: data-science-gateway
+      namespace: openshift-ingress
+      sectionName: https
+  # No hostnames: the Dashboard routes on this listener have none, and an
+  # explicit hostname would give rh-ai its own virtual host containing only
+  # this route, so every other Dashboard path would return 404.
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /maas-portal/oauth2
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: maas-rhai-consumer-portal-auth-proxy
+          namespace: redhat-ai-gateway-infra
+          port: 4180
+          weight: 1
+---
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: maas-rhai-portal-session
+  namespace: redhat-ods-applications
+  annotations:
+    ai-grid.lab/purpose: {{ $purpose | quote }}
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    name: maas-portal
+  # The OIDC proxy's own login endpoints sit under /maas-portal and must
+  # reach it without a session.
+  when:
+    - predicate: "!request.path.startsWith('/maas-portal/oauth2')"
+  rules:
+    authentication:
+      # The Dashboard gateway's OpenShift login injects an opaque OpenShift
+      # bearer token for signed-in users, so only JWT-shaped bearer tokens are
+      # validated directly; everything else uses the OSAC proxy session.
+      browser:
+        anonymous: {}
+        metrics: false
+        priority: 1
+        when:
+          - predicate: "!has(request.headers.authorization) || !request.headers.authorization.startsWith('Bearer ey')"
+      direct-jwt:
+        when:
+          - predicate: "has(request.headers.authorization) && request.headers.authorization.startsWith('Bearer ey')"
+        credentials:
+          authorizationHeader:
+            prefix: Bearer
+        jwt:
+          issuerUrl: https://keycloak-keycloak.apps.sno-01.maas-lab.example.com/realms/osac
+          ttl: 300
+        metrics: false
+        priority: 0
+    authorization:
+      session-and-identity:
+        metrics: false
+        opa:
+          allValues: true
+          rego: |
+            allow = identity.authenticated
+
+            login_location := sprintf("/maas-portal/oauth2/start?rd=%s", [urlquery.encode(input.context.request.http.path)])
+
+            application_cookies := concat("; ", [entry |
+              raw := split(object.get(input.context.request.http.headers, "cookie", "" ), ";")[_]
+              entry := trim_space(raw)
+              entry != ""
+              name := trim_space(split(entry, "=")[0])
+              not startswith(name, "_maas_rhai_consumer_proxy")
+            ])
+
+            identity_claims = claims {
+              not input.auth.identity.anonymous
+              claims := input.auth.identity
+            } else = claims {
+              identity.authenticated
+              [_, claims, _] := io.jwt.decode(identity.id_token)
+            } else = {}
+
+            base_claims := {
+              "iss": object.get(identity_claims, "iss", ""),
+              "sub": object.get(identity_claims, "sub", ""),
+              "aud": object.get(identity_claims, "aud", ""),
+              "azp": object.get(identity_claims, "azp", ""),
+              "name": object.get(identity_claims, "name", ""),
+              "given_name": object.get(identity_claims, "given_name", ""),
+              "family_name": object.get(identity_claims, "family_name", ""),
+              "preferred_username": object.get(identity_claims, "preferred_username", ""),
+              "email": object.get(identity_claims, "email", ""),
+              "groups": object.get(identity_claims, "groups", [])
+            }
+
+            forwarded_claims = claims {
+              org_id := object.get(identity_claims, "org_id", null)
+              is_string(org_id)
+              claims := object.union(base_claims, {
+                "org_id": org_id,
+                "org_name": object.get(identity_claims, "org_name", ""),
+                "roles": object.get(identity_claims, "roles", [])
+              })
+            } else = base_claims
+
+            identity_header := json.marshal({"source": "oidc", "claims": forwarded_claims})
+
+            identity = result {
+              not input.auth.identity.anonymous
+              claims := input.auth.identity
+              usernames := [user |
+                user := [object.get(claims, "preferred_username", ""), object.get(claims, "sub", "")][_]
+                user != ""
+              ]
+              username := usernames[0]
+              authorization := input.context.request.http.headers.authorization
+              result := {
+                "authenticated": true,
+                "authorization": authorization,
+                "id_token": trim_prefix(authorization, "Bearer "),
+                "username": username,
+                "email": object.get(claims, "email", "")
+              }
+            } else = result {
+              input.auth.identity.anonymous
+              cookie := object.get(input.context.request.http.headers, "cookie", "")
+              cookie != ""
+              response := http.send({
+                "method": "GET",
+                "url": "https://maas-rhai-consumer-portal-auth-proxy.redhat-ai-gateway-infra.svc.cluster.local:4180/maas-portal/oauth2/auth",
+                "headers": {"Cookie": cookie},
+                "tls_ca_cert_file": "/etc/pki/tls/certs/service-ca.crt",
+                "timeout": "2s",
+                "cache": false,
+                "enable_redirect": false,
+                "raise_error": false
+              })
+              {200, 202}[response.status_code]
+              token := object.get(response.headers, "x-auth-request-access-token", [""])[0]
+              usernames := [user |
+                user := [object.get(response.headers, "x-auth-request-preferred-username", [""])[0], object.get(response.headers, "x-auth-request-user", [""])[0]][_]
+                user != ""
+              ]
+              username := usernames[0]
+              token != ""
+              result := {
+                "authenticated": true,
+                "authorization": concat("", ["Bearer ", token]),
+                "id_token": token,
+                "username": username,
+                "email": object.get(response.headers, "x-auth-request-email", [""])[0]
+              }
+            } else = {"authenticated": false}
+        priority: 0
+    response:
+      success:
+        headers:
+          authorization:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.authorization
+            priority: 0
+          cookie:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].application_cookies
+            priority: 0
+          x-auth-request-email:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.email
+            priority: 0
+          x-auth-request-user:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.username
+            priority: 0
+          x-forwarded-access-token:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.id_token
+            priority: 0
+          x-forwarded-id-token:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity.id_token
+            priority: 0
+          x-maas-identity:
+            metrics: false
+            plain:
+              expression: auth.authorization["session-and-identity"].identity_header
+            priority: 0
+      unauthenticated:
+        code: 401
+        message:
+          value: Invalid bearer token
+      unauthorized:
+        code: 302
+        headers:
+          Cache-Control:
+            value: no-store
+          Location:
+            expression: "has(auth.authorization) && 'session-and-identity' in auth.authorization ? auth.authorization['session-and-identity'].login_location : '/maas-portal/oauth2/start?rd=%2Fmaas-portal%2F'"
+        message:
+          value: Redirecting to login
+{{- end }}

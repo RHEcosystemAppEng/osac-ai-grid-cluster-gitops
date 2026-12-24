@@ -23,23 +23,23 @@ These are not supported for production. They have no backup, sizing or upgrade p
 | OIDC provider | The `issuerUrl` in the tenant Policy, [apps/rhoai/hub/02-ingress-clusters-policy.yaml](../../apps/rhoai/hub/02-ingress-clusters-policy.yaml) | The issuer URL, a client ID and an audience |
 | Redis | Secret `kuadrant-system/limitador-redis`, key `URL`, which `Limitador/limitador` references | A `redis://` URL |
 
-The tenant Policy also copies the Keycloak client secret into
+The tenant Policy copies the OSAC Keycloak client secret into
 `models-as-a-service/tenant-demo-oidc-client` and references it from
-`AITenant.spec.oidc.clientSecretRef` so the consumer portal auth proxy can use
-the same OIDC client as the API.
+`AITenant.spec.oidc.clientSecretRef`. The sealed source is
+`maas-db/maas-osac-client-secret`; the issuer is configured in
+`maas-db/maas-osac-oidc-config`. The demo Keycloak installed by this app is not
+the MaaS issuer.
 
 The MaaS Gateway listener hostname is `maas.<cluster-ingress-domain>`, where
 the ingress domain starts with `apps.`. `apps/rhoai/values.yaml` owns the
 `maas` prefix, and a target-cluster ConfigurationPolicy appends the cluster's
 ingress domain to both listeners.
-The Keycloak app runs a CronJob that lists active ingress and combined
-ManagedClusters, derives the same domain from each cluster's console claim, and
-reconciles `tenant-demo` to exactly those `https://.../oauth2/callback` URIs
-plus `http://localhost:8000/callback`.
+The demo Keycloak app's redirect-URI CronJob manages its own `tenant-demo`
+client. It does not configure the OSAC-owned `maas-osac` client used by MaaS.
 
 ## Current limits
 
-The demo Keycloak and Gateway hostnames are policy-driven. Policies write the
-database Secret and the Redis Secret, and the tenant Policy finds Keycloak on
-the labelled cluster or the hub. Using your own services means changing those
+The demo database and Gateway hostnames are policy-driven. Policies write the
+database Secret and Redis Secret. MaaS OIDC uses the configured OSAC issuer and
+its sealed client and CA material. Using your own services means changing those
 Policies. Nothing here has run against user-owned services.

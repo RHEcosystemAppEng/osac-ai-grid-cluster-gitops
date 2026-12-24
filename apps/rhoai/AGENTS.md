@@ -28,6 +28,25 @@
 - Keep readiness and policy checks role-aware. An ingress site is healthy with KServe removed;
   inference and combined sites require KServe.
 
+## MaaS / rh-ai Usage tab
+
+Ingress and combined sites need three pieces for the dashboard Usage tab (Model
+tab request counts can work without them):
+
+1. OpenShift user-workload monitoring — Policy `rhoai-ingress-clusters`
+   ConfigurationPolicies create `openshift-monitoring/cluster-monitoring-config`
+   (`enableUserWorkload: true`) and
+   `openshift-user-workload-monitoring/user-workload-monitoring-config`.
+2. `OdhDashboardConfig` `spec.dashboardConfig.observabilityDashboard: true` —
+   same Policy (`rhoai-odh-observability-dashboard`).
+3. DSCI metrics knobs — `services.monitoring.dsci.metrics` in
+   `roles/ingress.yaml` and `roles/combined.yaml` (`replicas`,
+   `storage.retention`, `storage.size`). Helm owns `DSCInitialization`; do not
+   also patch those fields from a ConfigurationPolicy.
+
+`MaasTenantConfig` telemetry capture flags are already enforced by
+`rhoai-maastenantconfig` in the same Policy.
+
 ## Validation
 
 Run the focused checks before opening a change:

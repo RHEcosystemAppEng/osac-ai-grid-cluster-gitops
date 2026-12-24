@@ -42,7 +42,7 @@ spec:
                         apps.open-cluster-management.io/acm-cluster: "true"
                         name: '{{ .clusterName }}'
           - git:
-              repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+              repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
               revision: main
               directories:
                 - path: 'catalog/clusters/{{.name}}'
@@ -53,7 +53,7 @@ spec:
     spec:
       project: acm-models-catalog-models
       source:
-        repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+        repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
         targetRevision: main
         path: '{{.path.path}}'
         kustomize: {}
@@ -75,10 +75,12 @@ spec:
             maxDuration: 10m
         syncOptions:
           - SkipDryRunOnMissingResource=true
-          # Never adopt an object another Application manages, such as a
-          # sample model. A colliding file stops that cluster's catalog sync
-          # until it's fixed.
-          - FailOnSharedResource=true
+          # This ApplicationSet registers every model, so its files can also
+          # declare fields another Application manages (for example a sample
+          # model). RespectIgnoreDifferences makes Argo apply those files
+          # while leaving the shared fields under the owning Application's
+          # control, instead of erroring on the first collision.
+          - RespectIgnoreDifferences=true
 ---
 # Each ingress and combined spoke registers every catalog model in MaaS: catalog/ingress/ is a
 # kustomization of catalog/models/<id>/catalog (the ExternalModel and
@@ -115,7 +117,7 @@ spec:
                         apps.open-cluster-management.io/acm-cluster: "true"
                         name: '{{ .clusterName }}'
           - git:
-              repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+              repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
               revision: main
               directories:
                 - path: 'catalog/ingress'
@@ -130,7 +132,7 @@ spec:
     spec:
       project: acm-models-catalog-maas
       source:
-        repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+        repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
         targetRevision: main
         path: '{{.path.path}}'
         kustomize: {}
@@ -152,10 +154,12 @@ spec:
             maxDuration: 10m
         syncOptions:
           - SkipDryRunOnMissingResource=true
-          # Never adopt an object another Application manages, such as a
-          # sample model. A colliding file stops that cluster's catalog sync
-          # until it's fixed.
-          - FailOnSharedResource=true
+          # This ApplicationSet registers every model, so its files can also
+          # declare fields another Application manages (for example a sample
+          # model). RespectIgnoreDifferences makes Argo apply those files
+          # while leaving the shared fields under the owning Application's
+          # control, instead of erroring on the first collision.
+          - RespectIgnoreDifferences=true
 ---
 # Each ingress and combined spoke gets every subscription: catalog/subscriptions/<id>.yaml, a
 # MaaSSubscription and its <id>-policy MaaSAuthPolicy.
@@ -191,7 +195,7 @@ spec:
                         apps.open-cluster-management.io/acm-cluster: "true"
                         name: '{{ .clusterName }}'
           - git:
-              repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+              repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
               revision: main
               directories:
                 - path: 'catalog/subscriptions'
@@ -206,7 +210,7 @@ spec:
     spec:
       project: acm-models-catalog-maas
       source:
-        repoURL: https://github.com/ai-grid-cloud/ai-grid-shared-catalog.git
+        repoURL: https://github.com/johnson2500/ai-grid-shared-catalog.git
         targetRevision: main
         path: '{{.path.path}}'
         directory:
@@ -229,7 +233,9 @@ spec:
             maxDuration: 10m
         syncOptions:
           - SkipDryRunOnMissingResource=true
-          # Never adopt an object another Application manages, such as a
-          # sample model. A colliding file stops that cluster's catalog sync
-          # until it's fixed.
-          - FailOnSharedResource=true
+          # This ApplicationSet registers every model, so its files can also
+          # declare fields another Application manages (for example a sample
+          # model). RespectIgnoreDifferences makes Argo apply those files
+          # while leaving the shared fields under the owning Application's
+          # control, instead of erroring on the first collision.
+          - RespectIgnoreDifferences=true

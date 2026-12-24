@@ -10,3 +10,13 @@ subjects:
   - kind: ServiceAccount
     name: usage-logs-reader
     namespace: redhat-ods-monitoring
+  # OSAC provider-console: Perses (COO) still forwards the caller's hub token to
+  # Loki even when the PersesDatasource sets kubernetesAuth.enable=false and a
+  # reader Secret. Without these groups, provider-admin gets observatorium
+  # "You don't have permission to access this tenant" on the Usage tab.
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: ai-grid-provider-admins
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: admins

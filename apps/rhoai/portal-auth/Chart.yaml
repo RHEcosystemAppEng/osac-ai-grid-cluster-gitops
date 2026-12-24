@@ -1,0 +1,5 @@
+apiVersion: v2
+name: rhoai-portal-auth
+description: OSAC OIDC proxy integration for the SNO-02 rh-ai MaaS portal
+type: application
+version: 0.1.0

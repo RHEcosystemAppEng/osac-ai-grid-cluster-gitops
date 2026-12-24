@@ -1,0 +1,21 @@
+# ClusterRoleBinding: the osac realm's `ai-grid-provider-admins` group (carried
+# in the IdP `groups` claim) gets the provider-admin ClusterRole, granting the
+# provider console its hub permissions. The ClusterRole itself comes from the
+# console chart (apps/console); the group and its members live in the Keycloak
+# `osac` realm, not git.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ai-grid-osac-provider-admin
+  annotations:
+    argocd.argoproj.io/sync-wave: '10'
+    ai-grid.lab/purpose: osac-hub-federation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ai-grid-provider-admin
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: ai-grid-provider-admins

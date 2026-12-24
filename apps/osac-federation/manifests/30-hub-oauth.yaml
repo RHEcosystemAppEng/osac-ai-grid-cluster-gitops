@@ -1,0 +1,45 @@
+# The hub's OAuth identityProviders: the pre-existing `googleidp` (kept here so
+# Argo owns the complete list and cannot fight live drift) plus the OSAC
+# federation IdP `osac` (issuer = this cluster's Keycloak osac realm).
+#
+# References only -- nothing sensitive in this file:
+#   clientSecret -> Secret openshift-config/osac-federation
+#   ca           -> ConfigMap openshift-config/osac-federation-ca
+# Both are deliberately NOT in git (secret + cert). On a fresh hub, mint them
+# with scripts/osac-single-login/hub-federation.sh, or see this app's README.
+# IdP order is the login-page order.
+---
+apiVersion: config.openshift.io/v1
+kind: OAuth
+metadata:
+  name: cluster
+  annotations:
+    argocd.argoproj.io/sync-wave: '30'
+    ai-grid.lab/purpose: osac-hub-federation
+spec:
+  identityProviders:
+  - google:
+      clientID: 152885720555-6q065l6jno1ahasngaf52bgilgtuiirk.apps.googleusercontent.com
+      clientSecret:
+        name: google-client-secret-8j7xx
+      hostedDomain: redhat.com
+    mappingMethod: claim
+    name: googleidp
+    type: Google
+  - mappingMethod: claim
+    name: osac
+    openID:
+      ca:
+        name: osac-federation-ca
+      claims:
+        email:
+        - email
+        name:
+        - name
+        preferredUsername:
+        - preferred_username
+      clientID: openshift-oauth-osac
+      clientSecret:
+        name: osac-federation
+      issuer: https://keycloak-maas-db.apps.ai-dev07.kni.syseng.devcluster.openshift.com/realms/osac
+    type: OpenID

@@ -5,6 +5,10 @@
 cooPersesAuthorization:
   enabled: true
   operatorServiceAccount: redhat-ods-operator-controller-manager
+  moduleServiceAccounts:
+    - dashboard-operator
+    - kserve-module-controller-manager
+    - kserve-controller-manager
 
 refresh:
   enabled: true

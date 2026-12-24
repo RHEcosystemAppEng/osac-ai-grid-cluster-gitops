@@ -39,4 +39,12 @@ subjects:
   - kind: ServiceAccount
     name: {{ .Values.cooPersesAuthorization.operatorServiceAccount }}
     namespace: redhat-ods-operator
+  # The dashboard and kserve module operators apply their own Perses
+  # dashboards into redhat-ods-monitoring, and each caller must hold the grant
+  # individually.
+  {{- range .Values.cooPersesAuthorization.moduleServiceAccounts }}
+  - kind: ServiceAccount
+    name: {{ . }}
+    namespace: redhat-ods-applications
+  {{- end }}
 {{- end }}

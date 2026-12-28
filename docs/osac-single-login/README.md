@@ -246,7 +246,9 @@ groups (not keycloak claims) — grant via the `ai-grid-users` Group and the
    exists). Prefer the examples `osac-realm.json` path when the same Keycloak
    must also serve MaaS clients.
 2. Deploy the provider console (needs `ClusterRole/ai-grid-provider-admin`).
-3. Federate with the BFF callback host:
+3. Sync `apps/osac-federation` (Argo): it owns OAuthClient `ai-grid-proxy`;
+   `hub-federation.sh` seeds only its secret, with a merge patch.
+4. Federate with the BFF callback host:
 
 ```bash
 export HUB_KUBECONFIG=/path/to/hub.kubeconfig
@@ -258,7 +260,9 @@ export OSAC_PROXY_REDIRECTS="https://ai-grid-provider-console-ai-grid.apps.examp
 
 ### Production (real OSAC realm)
 
-Hand off trust into the hub `openshift-config` namespace, then:
+Hand off trust into the hub `openshift-config` namespace, then (same
+prerequisite as the lab flow: sync `apps/osac-federation` first; it owns
+OAuthClient `ai-grid-proxy`):
 
 ```bash
 export OSAC_ISSUER=https://keycloak.example.com/realms/osac

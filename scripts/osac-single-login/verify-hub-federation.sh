@@ -101,8 +101,16 @@ if hoc get oauthclient ai-grid-proxy >/dev/null 2>&1; then
     bash -c "hoc get secret ai-grid-proxy-oauth -n $ns -o json | jq -e '.data.clientSecret' >/dev/null"
   uat "proxy OAuthClient secret set" "OAuthClient ai-grid-proxy has an empty .secret: rerun OSAC_PROXY_REDIRECTS=<console-callback> ./hub-federation.sh (it patches; an apply that includes the secret gets stripped by the next Argo sync)" \
     bash -c "hoc get oauthclient ai-grid-proxy -o json | jq -e '.secret | length > 0' >/dev/null"
+  # The OAuthClient must match both stores: ai-grid-proxy-oauth is what
+  # hub-federation.sh seeds from, ai-grid-hub-oauth (console namespace) is
+  # what the BFF presents. Empty never counts as a match.
   uat "proxy OAuthClient secret matches the store" "OAuthClient ai-grid-proxy .secret != Secret ai-grid-proxy-oauth clientSecret: rerun OSAC_PROXY_REDIRECTS=<console-callback> ./hub-federation.sh" \
-    bash -c "[[ \$(hoc get oauthclient ai-grid-proxy -o jsonpath='{.secret}') == \$(hoc get secret ai-grid-proxy-oauth -n $ns -o jsonpath='{.data.clientSecret}' | base64 -d) ]]"
+    bash -c "s=\$(hoc get oauthclient ai-grid-proxy -o jsonpath='{.secret}'); [[ -n \$s && \$s == \$(hoc get secret ai-grid-proxy-oauth -n $ns -o jsonpath='{.data.clientSecret}' | base64 -d) ]]"
+  bff_ns=${CONSOLE_NAMESPACE:-ai-grid-provider-console}
+  if hoc get secret ai-grid-hub-oauth -n "$bff_ns" >/dev/null 2>&1; then
+    uat "proxy OAuthClient secret matches the BFF's" "OAuthClient ai-grid-proxy .secret != Secret ai-grid-hub-oauth clientSecret in $bff_ns: rerun BFF_OUT=<env> CONSOLE_KUBECONFIG=<console-kubeconfig> CONSOLE_NAMESPACE=$bff_ns ./bff-hub-oauth-secret.sh" \
+      bash -c "s=\$(hoc get oauthclient ai-grid-proxy -o jsonpath='{.secret}'); [[ -n \$s && \$s == \$(hoc get secret ai-grid-hub-oauth -n $bff_ns -o jsonpath='{.data.clientSecret}' | base64 -d) ]]"
+  fi
   # BFF hub OAuth callback must be registered on the OAuthClient
   # (https://<provider-console-route>/oauth/callback).
   uat "OAuthClient has BFF /oauth/callback" "no redirectURI of ai-grid-proxy contains /oauth/callback: rerun OSAC_PROXY_REDIRECTS=https://<console-host>/oauth/callback ./hub-federation.sh" \

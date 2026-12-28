@@ -10,6 +10,10 @@ record of the pieces that live outside this repository's Argo apps:
   and the plugin deployment details.
 - [`instance-ai-grid-plugin.yaml`](instance-ai-grid-plugin.yaml) — the `osac`
   umbrella-release values that persist the AI Grid plugin registration.
+- [`maas-hub-registration.md`](maas-hub-registration.md) — how the ai-dev07
+  ACM hub and its MaaS spokes are registered as WorkloadClusters in this
+  Fulfillment instance: the hub-side `osac-fulfillment` app, the vault
+  Secret, and the registration and verification commands.
 
 ## Why the values file exists
 

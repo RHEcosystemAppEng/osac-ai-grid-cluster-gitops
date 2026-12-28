@@ -132,15 +132,15 @@ fi
 
 case "$user" in
   alice)
-    broker_hint=grid-tenant-1
+    broker_hint=grid-tenant-1-idp
     password_key=GRID_TENANT_1_TEST_USER_PASSWORD
     ;;
   bob)
-    broker_hint=grid-tenant-2
+    broker_hint=grid-tenant-2-idp
     password_key=GRID_TENANT_2_TEST_USER_PASSWORD
     ;;
   carol)
-    broker_hint=grid-tenant-2
+    broker_hint=grid-tenant-2-idp
     password_key=GRID_TENANT_2_TEST_USER_PASSWORD
     # Carol checks inventory only.
     default_require_inference=0
@@ -215,8 +215,8 @@ if [[ -n "$oidc_client_secret_secret" ]]; then
   # bootstrap Secret (whose KEYCLOAK_CLIENT_SECRET keeps the value it was
   # minted with and goes stale whenever the client's secret is rotated).
   client_secret=$(
-    kubectl get secret "${oidc_client_secret_secret%%/*}" \
-      -n "${oidc_client_secret_secret#*/}" \
+    kubectl get secret "${oidc_client_secret_secret#*/}" \
+      -n "${oidc_client_secret_secret%%/*}" \
       -o jsonpath="{.data.$oidc_client_secret_key}" | base64 -d
   )
 else

@@ -246,7 +246,9 @@ groups (not keycloak claims) — grant via the `ai-grid-users` Group and the
    exists). Prefer the examples `osac-realm.json` path when the same Keycloak
    must also serve MaaS clients.
 2. Deploy the provider console (needs `ClusterRole/ai-grid-provider-admin`).
-3. Federate with the BFF callback host:
+3. Sync `apps/osac-federation` (Argo): it owns OAuthClient `ai-grid-proxy`;
+   `hub-federation.sh` seeds only its secret, with a merge patch.
+4. Federate with the BFF callback host:
 
 ```bash
 export HUB_KUBECONFIG=/path/to/hub.kubeconfig
@@ -258,7 +260,9 @@ export OSAC_PROXY_REDIRECTS="https://ai-grid-provider-console-ai-grid.apps.examp
 
 ### Production (real OSAC realm)
 
-Hand off trust into the hub `openshift-config` namespace, then:
+Hand off trust into the hub `openshift-config` namespace, then (same
+prerequisite as the lab flow: sync `apps/osac-federation` first; it owns
+OAuthClient `ai-grid-proxy`):
 
 ```bash
 export OSAC_ISSUER=https://keycloak.example.com/realms/osac
@@ -267,6 +271,45 @@ OSAC_ISSUER=$OSAC_ISSUER \
 OSAC_PROXY_REDIRECTS="https://ai-grid-provider-console-ai-grid.apps.example.com/oauth/callback" \
   ./scripts/osac-single-login/hub-federation.sh
 ```
+
+### Provisioning the realm
+
+The flow above consumes a realm that already holds the AI Grid federation
+surface: the `openshift-oauth-osac`, `maas-osac` and `maas-api` clients, the
+`ai-grid-provider-admins` group, and the `grid-tenant-*-idp` brokers.
+`scripts/osac-single-login/osac-realm-federation.json` declares that surface
+and `provision-osac-realm.sh` applies it to the OSAC Keycloak through the
+Admin API. Rerunning is safe: only the declared objects are created or
+updated, existing clients keep their live secrets, generated ones land in
+Secret `ai-grid-osac-federation` for the hub federation hand-off, and
+redirect URIs are derived live from the grid like the
+`keycloak-redirect-uris` CronJob.
+
+Broker TLS is certificate-verified: the grid Keycloak's serving chain is
+stored in Secret `grid-keycloak-ca` (labelled
+`osac.openshift.io/ca-bundle=additional`) in trust-manager's trust namespace,
+which the installer's `ca-bundle` Bundle merges into the Keycloak truststore;
+the deployment restarts once. Writing the ConfigMap directly would be
+reverted by trust-manager. The script also adds this realm's broker
+endpoints to the tenant realms' `saas-broker` allow-list, without which
+brokered login fails with `invalid_redirect_uri`.
+
+```bash
+export GRID_KUBECONFIG=/path/to/grid-hub.kubeconfig
+export OSAC_KUBECONFIG=/path/to/osac-cluster.kubeconfig
+
+./scripts/osac-single-login/provision-osac-realm.sh --dry-run   # planned changes
+./scripts/osac-single-login/provision-osac-realm.sh            # apply
+./scripts/osac-single-login/provision-osac-realm.sh --verify-only
+./scripts/osac-single-login/provision-osac-realm.sh --smoke-login alice
+```
+
+`--render-only` prints the rendered desired state with secrets redacted;
+`--smoke-login alice|bob` completes a brokered login and asserts the MaaS
+claim contract (`aud` contains `maas-api`, `azp`, `token_use`, `org_id`,
+`groups`). To run against the grid's own stand-in Keycloak instead of the
+OSAC cluster, point `OSAC_KUBECONFIG` at the grid hub and set
+`OSAC_KEYCLOAK_NS=maas-db`.
 
 ### Hand hub OAuth secret to the BFF
 

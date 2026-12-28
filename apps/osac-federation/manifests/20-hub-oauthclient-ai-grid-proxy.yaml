@@ -1,9 +1,9 @@
 # OAuthClient for the provider-console BFF's hub-OAuth silent login (PKCE).
 # DELIBERATELY WITHOUT the `secret` value: secrets are never committed. The
 # BFF's copy lives in Secret ai-grid-hub-oauth (console namespace), minted by
-# scripts/osac-single-login/bff-hub-oauth-secret.sh. Argo does not manage
-# untracked fields, so an existing live value is left alone; on a fresh cluster
-# set it with:
+# scripts/osac-single-login/bff-hub-oauth-secret.sh. The osac-federation
+# Application ignores the field (see application.yaml), so syncs never strip
+# a live value; seed it with a merge patch (hub-federation.sh does):
 #   oc patch oauthclient ai-grid-proxy --type=merge \
 #     -p '{"secret":"<same value as ai-grid-hub-oauth/clientSecret>"}'
 ---

@@ -184,9 +184,15 @@ jq -n --arg g "$group" '{apiVersion:"rbac.authorization.k8s.io/v1", kind:"Cluste
 if [[ -n ${OSAC_PROXY_REDIRECTS:-} ]]; then
   ps=$(hoc get secret ai-grid-proxy-oauth -n $ns -o jsonpath='{.data.clientSecret}' 2>/dev/null | base64 -d || true)
   ps=${ps:-$(openssl rand -hex 32)}
+  # Patch, never apply: an apply that includes the secret records it in the OAuthClient's
+  # last-applied annotation, and Argo CD's next sync of apps/osac-federation (whose manifest
+  # has no secret) strips the field, emptying it again. A merge patch leaves the annotation
+  # alone, so the untracked secret survives syncs.
+  hoc get oauthclient ai-grid-proxy >/dev/null 2>&1 \
+    || die "OAuthClient ai-grid-proxy missing: apps/osac-federation (Argo) owns it; let it sync first"
   PS=$ps jq -n --argjson r "$(printf '%s\n' $OSAC_PROXY_REDIRECTS | jq -R . | jq -s .)" \
-    '{apiVersion:"oauth.openshift.io/v1", kind:"OAuthClient", metadata:{name:"ai-grid-proxy"},
-    grantMethod:"auto", redirectURIs:$r, secret:env.PS}' | hoc apply -f - >/dev/null
+    '{grantMethod:"auto", redirectURIs:$r, secret:env.PS}' \
+    | hoc patch oauthclient ai-grid-proxy --type=merge --patch-file /dev/stdin >/dev/null
   PS=$ps jq -n --arg ns "$ns" '{apiVersion:"v1", kind:"Secret", metadata:{name:"ai-grid-proxy-oauth", namespace:$ns},
     type:"Opaque", stringData:{clientID:"ai-grid-proxy", clientSecret:env.PS}}' | hoc apply -f - >/dev/null
   unset ps PS

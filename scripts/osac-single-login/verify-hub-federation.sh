@@ -99,6 +99,10 @@ if hoc get oauthclient ai-grid-proxy >/dev/null 2>&1; then
     bash -c "hoc get oauthclient ai-grid-proxy -o json | jq -e '.redirectURIs | length > 0' >/dev/null"
   uat "proxy OAuthClient secret kept" "Secret ai-grid-proxy-oauth missing in $ns (hub-federation.sh)" \
     bash -c "hoc get secret ai-grid-proxy-oauth -n $ns -o json | jq -e '.data.clientSecret' >/dev/null"
+  uat "proxy OAuthClient secret set" "OAuthClient ai-grid-proxy has an empty .secret: rerun OSAC_PROXY_REDIRECTS=<console-callback> ./hub-federation.sh (it patches; an apply that includes the secret gets stripped by the next Argo sync)" \
+    bash -c "hoc get oauthclient ai-grid-proxy -o json | jq -e '.secret | length > 0' >/dev/null"
+  uat "proxy OAuthClient secret matches the store" "OAuthClient ai-grid-proxy .secret != Secret ai-grid-proxy-oauth clientSecret: rerun OSAC_PROXY_REDIRECTS=<console-callback> ./hub-federation.sh" \
+    bash -c "[[ \$(hoc get oauthclient ai-grid-proxy -o jsonpath='{.secret}') == \$(hoc get secret ai-grid-proxy-oauth -n $ns -o jsonpath='{.data.clientSecret}' | base64 -d) ]]"
   # BFF hub OAuth callback must be registered on the OAuthClient
   # (https://<provider-console-route>/oauth/callback).
   uat "OAuthClient has BFF /oauth/callback" "no redirectURI of ai-grid-proxy contains /oauth/callback: rerun OSAC_PROXY_REDIRECTS=https://<console-host>/oauth/callback ./hub-federation.sh" \

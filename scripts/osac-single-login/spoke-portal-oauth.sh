@@ -12,16 +12,23 @@
 #      to test a local OSAC account for provider `osac` while retaining tenant 2.
 #   2. Optional HTPasswd IdP `lab-admin` (cluster-admin break-glass). At least
 #      two IdPs are needed for the provider-selection page to render.
-#   3. openshift-config trust material: ConfigMap osac-keycloak-ca (the hub
-#      ingress serving chain: router-certs-default leaf + ingress-operator CA)
-#      and Secret osac-oidc-client-secret (keycloak client openshift-oauth-osac,
-#      shared by every tenant IdP).
+#   3. openshift-config trust material: ConfigMap osac-keycloak-ca (the
+#      Keycloak serving chain) and Secret osac-oidc-client-secret (keycloak
+#      client openshift-oauth-osac, shared by every tenant IdP).
 #   4. Keycloak side, idempotent: the client's redirectUris gain each spoke
 #      callback https://<oauth-host>/oauth2callback/<idp-name>. The
 #      keycloak-redirect-uris CronJob only manages `tenant-demo`; this client is
 #      ours to keep. The tenant brokers themselves must already exist in the
 #      osac realm (mirroring grid-tenant-1-idp; create via the Keycloak admin
 #      API like the lab did — see docs/osac-single-login/README.md).
+#
+# Production mode (OSAC_ISSUER set): the realm lives on the OSAC management
+# cluster and provision-osac-realm.sh owns it, so nothing on the Keycloak side
+# is mutated. The client secret and CA are read from that cluster
+# (OSAC_KUBECONFIG; Secret OSAC_FEDERATION_SECRET, default
+# ai-grid-osac-federation, key hub-oauth-client-secret; the CA from
+# keycloak-tls-cert plus the router chain, or OSAC_CA_FILE). Spoke callbacks
+# are already registered on the client by provision-osac-realm.sh.
 #
 # Safe to rerun; the OSAC client secret and CA bundle are refreshed from the
 # selected Keycloak, while the lab-admin password is preserved. IdPs the script
@@ -32,7 +39,7 @@
 # apps/acm-models/maas/policies/2[234]-*-maas-policies.yaml (the
 # maas-ui BFF forwards OpenShift identity, not the Keycloak token).
 #
-# HUB_KUBECONFIG must reach the AI Grid hub (Keycloak admin Secret
+# Lab: HUB_KUBECONFIG must reach the AI Grid hub (Keycloak admin Secret
 # keycloak-secrets in KEYCLOAK_NS); SPOKE_KUBECONFIG the ingress spoke.
 # KEYCLOAK_NS (default keycloak), KEYCLOAK_ROUTE (default keycloak),
 # HUB_API_SERVER / HUB_TLS_SERVER_NAME and SPOKE_API_SERVER /
@@ -45,6 +52,11 @@ source "$(dirname "$0")/lib.sh"
 ns=${KEYCLOAK_NS:-keycloak}
 kc_route=${KEYCLOAK_ROUTE:-keycloak}
 realm=osac client=openshift-oauth-osac
+prod=
+if [[ -n ${OSAC_ISSUER:-} ]]; then prod=1; fi
+osac_kubeconfig=${OSAC_KUBECONFIG:-}
+osac_keycloak_ns=${OSAC_KEYCLOAK_NS:-keycloak}
+fed_secret=${OSAC_FEDERATION_SECRET:-ai-grid-osac-federation}
 tenant_idps=${OSAC_TENANT_IDPS:-osac=grid-tenant-1-idp,osac-tenant-2=grid-tenant-2-idp}
 idp_names=() idp_hints=()
 IFS=',' read -r -a _pairs <<< "$tenant_idps"
@@ -82,67 +94,97 @@ command -v htpasswd >/dev/null || log "note: htpasswd not found — fine unless 
 kc_tls_verify=${KEYCLOAK_TLS_VERIFY:-0}
 kc_curl() { if [[ $kc_tls_verify == 1 ]]; then curl -fsS "$@"; else curl -ksS "$@"; fi; }
 
-# --- hub side: issuer, admin API, client secret, redirect URI ---------------
-hoc get route "$kc_route" -n $ns >/dev/null 2>&1 || die "route $kc_route not found in $ns (set KEYCLOAK_ROUTE)"
-kchost=$(hoc get route "$kc_route" -n $ns -o jsonpath='{.spec.host}')
-issuer="https://$kchost/realms/$realm"
-if hoc get secret keycloak-secrets -n "$ns" >/dev/null 2>&1; then
-  au=$(hoc get secret keycloak-secrets -n "$ns" -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_USERNAME}' | base64 -d)
-  ap=$(hoc get secret keycloak-secrets -n "$ns" -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d)
-else
-  au=${KEYCLOAK_ADMIN_USERNAME:-}
-  ap=${KEYCLOAK_ADMIN_PASSWORD:-}
-  if [[ -z $au ]]; then read -r -p "Keycloak admin username: " au; fi
-  if [[ -z $ap ]]; then
-    read -r -s -p "Keycloak admin password: " ap
-    printf '\n' >&2
+# --- issuer, client secret, CA: lab mints from the grid hub, production
+# --- consumes them from the OSAC cluster (provision-osac-realm.sh's output).
+ooc() {
+  local -a oc_args=()
+  [[ -n $osac_kubeconfig ]] && oc_args+=(--kubeconfig "$osac_kubeconfig")
+  [[ -n ${OSAC_CONTEXT:-} ]] && oc_args+=(--context "$OSAC_CONTEXT")
+  oc "${oc_args[@]}" "$@"
+}
+ca_pem=/tmp/spoke-ca.$$.pem
+kcs=
+if [[ -n $prod ]]; then
+  issuer=$OSAC_ISSUER
+  kcs=$(ooc get secret "$fed_secret" -n "$osac_keycloak_ns" -o jsonpath='{.data.hub-oauth-client-secret}' 2>/dev/null | base64 -d || true)
+  [[ -n $kcs ]] || die "Secret $fed_secret/hub-oauth-client-secret missing in $osac_keycloak_ns: provision the realm first (provision-osac-realm.sh)"
+  : >"$ca_pem"
+  if [[ -n ${OSAC_CA_FILE:-} ]]; then
+    cp "$OSAC_CA_FILE" "$ca_pem"
+  else
+    ooc get secret keycloak-tls-cert -n "$osac_keycloak_ns" -o jsonpath='{.data.ca\.crt}' 2>/dev/null | base64 -d >>"$ca_pem" 2>/dev/null || true
+    ooc get secret router-certs-default -n openshift-ingress -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d >>"$ca_pem" 2>/dev/null || true
+    ooc get secret router-ca -n openshift-ingress-operator -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d >>"$ca_pem" 2>/dev/null || true
   fi
+  grep -q -- '-----BEGIN CERTIFICATE-----' "$ca_pem" \
+    || die "no CA derived for $issuer: set OSAC_CA_FILE to a PEM that verifies it"
+  curl -sS --cacert "$ca_pem" -o /dev/null "$issuer/.well-known/openid-configuration" \
+    || die "realm discovery at $issuer failed with the derived CA: set OSAC_CA_FILE if the endpoint needs a custom CA"
+  log "production: consuming realm $issuer (secret and CA from the OSAC cluster)"
+else
+  hoc get route "$kc_route" -n $ns >/dev/null 2>&1 || die "route $kc_route not found in $ns (set KEYCLOAK_ROUTE)"
+  kchost=$(hoc get route "$kc_route" -n $ns -o jsonpath='{.spec.host}')
+  issuer="https://$kchost/realms/$realm"
+  if hoc get secret keycloak-secrets -n "$ns" >/dev/null 2>&1; then
+    au=$(hoc get secret keycloak-secrets -n "$ns" -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_USERNAME}' | base64 -d)
+    ap=$(hoc get secret keycloak-secrets -n "$ns" -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d)
+  else
+    au=${KEYCLOAK_ADMIN_USERNAME:-}
+    ap=${KEYCLOAK_ADMIN_PASSWORD:-}
+    if [[ -z $au ]]; then read -r -p "Keycloak admin username: " au; fi
+    if [[ -z $ap ]]; then
+      read -r -s -p "Keycloak admin password: " ap
+      printf '\n' >&2
+    fi
+  fi
+  [[ -n $au && -n $ap ]] || die "Keycloak admin credentials are required"
+  # Secrets reach curl through a pipe, never argv.
+  tok=$(printf %s "$ap" | kc_curl -d grant_type=password -d client_id=admin-cli --data-urlencode "username=$au" \
+    --data-urlencode password@- "https://$kchost/realms/master/protocol/openid-connect/token" | jq -r .access_token); unset ap
+  [[ -n $tok && $tok != null ]] || die "Keycloak admin login failed"
+  api() { kc_curl -H @<(printf 'Authorization: Bearer %s\n' "$tok") -H 'Content-Type: application/json' "$@"; }
+  base="https://$kchost/admin/realms/$realm"
+
+  cid=$(api "$base/clients?clientId=$client" | jq -r '.[0].id // empty')
+  [[ -n $cid ]] || die "client $client missing in realm $realm (import the osac realm first: apps/keycloak/components/examples/osac-realm.json)"
+  kcs=$(api "$base/clients/$cid/client-secret" | jq -r .value)
+  [[ -n $kcs && $kcs != null ]] || die "client $client has no secret in realm $realm"
+
+  cur_uris=$(api "$base/clients/$cid" | jq -c .redirectUris)
+  for i in "${!idp_names[@]}"; do
+    callback="https://$oauthhost/oauth2callback/${idp_names[$i]}"
+    # -nc: old jq (RHEL 8) rejects multi-line --argjson values, and without -n jq
+    # waits on stdin (there is none) and never evaluates the filter.
+    # any(): index() is substring search, not array membership.
+    new_uris=$(jq -nc --argjson cur "$cur_uris" --arg cb "$callback" 'if ($cur | any(. == $cb)) then $cur else $cur + [$cb] end')
+    [[ "$new_uris" == "$cur_uris" ]] || { cur_uris=$new_uris; log "keycloak: $client redirectUris += $callback"; }
+  done
+  jq -n --argjson uris "$cur_uris" '{redirectUris: $uris}' \
+    | api -X PUT "$base/clients/$cid" --data-binary @- >/dev/null
+
+  # CA chain: the hub router's default serving cert (leaf) plus the ingress
+  # operator CA that signs it.
+  hoc get secret router-certs-default -n openshift-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d > "$ca_pem"
+  hoc get secret router-ca -n openshift-ingress-operator -o jsonpath='{.data.tls\.crt}' | base64 -d >> "$ca_pem"
 fi
-[[ -n $au && -n $ap ]] || die "Keycloak admin credentials are required"
-# Secrets reach curl through a pipe, never argv.
-tok=$(printf %s "$ap" | kc_curl -d grant_type=password -d client_id=admin-cli --data-urlencode "username=$au" \
-  --data-urlencode password@- "https://$kchost/realms/master/protocol/openid-connect/token" | jq -r .access_token); unset ap
-[[ -n $tok && $tok != null ]] || die "Keycloak admin login failed"
-api() { kc_curl -H @<(printf 'Authorization: Bearer %s\n' "$tok") -H 'Content-Type: application/json' "$@"; }
-base="https://$kchost/admin/realms/$realm"
-
-cid=$(api "$base/clients?clientId=$client" | jq -r '.[0].id // empty')
-[[ -n $cid ]] || die "client $client missing in realm $realm (import the osac realm first: apps/keycloak/components/examples/osac-realm.json)"
-kcs=$(api "$base/clients/$cid/client-secret" | jq -r .value)
-[[ -n $kcs && $kcs != null ]] || die "client $client has no secret in realm $realm"
-
-oauthhost=$(soc get route oauth-openshift -n openshift-authentication -o jsonpath='{.spec.host}')
-[[ -n $oauthhost ]] || die "route oauth-openshift missing on the spoke: not an OpenShift cluster?"
-cur_uris=$(api "$base/clients/$cid" | jq -c .redirectUris)
-for i in "${!idp_names[@]}"; do
-  callback="https://$oauthhost/oauth2callback/${idp_names[$i]}"
-  # -nc: old jq (RHEL 8) rejects multi-line --argjson values, and without -n jq
-  # waits on stdin (there is none) and never evaluates the filter.
-  # any(): index() is substring search, not array membership.
-  new_uris=$(jq -nc --argjson cur "$cur_uris" --arg cb "$callback" 'if ($cur | any(. == $cb)) then $cur else $cur + [$cb] end')
-  [[ "$new_uris" == "$cur_uris" ]] || { cur_uris=$new_uris; log "keycloak: $client redirectUris += $callback"; }
-done
-jq -n --argjson uris "$cur_uris" '{redirectUris: $uris}' \
-  | api -X PUT "$base/clients/$cid" --data-binary @- >/dev/null
 
 # --- spoke side: trust material, credentials, OAuth CR ----------------------
 # Refresh the client secret: the selected Keycloak instance may differ from the
 # one previously configured on the spoke.
+oauthhost=$(soc get route oauth-openshift -n openshift-authentication -o jsonpath='{.spec.host}')
+[[ -n $oauthhost ]] || die "route oauth-openshift missing on the spoke: not an OpenShift cluster?"
 KCS=$kcs jq -n '{apiVersion:"v1", kind:"Secret", type:"Opaque",
   metadata:{name:"osac-oidc-client-secret", namespace:"openshift-config"},
   stringData:{clientSecret:env.KCS}}' | soc apply -f - >/dev/null
 log "spoke: synchronized secret osac-oidc-client-secret"
 
-# CA chain: the hub router's default serving cert (leaf) plus the ingress
-# operator CA that signs it, as plain PEM under ca.crt — OAuth reads
-# ConfigMap key ca.crt and expects the full chain it will verify against.
-hoc get secret router-certs-default -n openshift-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d > /tmp/spoke-ca.$$.pem
-hoc get secret router-ca -n openshift-ingress-operator -o jsonpath='{.data.tls\.crt}' | base64 -d >> /tmp/spoke-ca.$$.pem
-CA=$(cat /tmp/spoke-ca.$$.pem) jq -n \
+# OAuth reads ConfigMap key ca.crt and expects the full chain it will verify
+# against.
+CA=$(cat "$ca_pem") jq -n \
   '{apiVersion:"v1", kind:"ConfigMap",
     metadata:{name:"osac-keycloak-ca", namespace:"openshift-config"},
     data:{"ca.crt": env.CA}}' | soc apply -f - >/dev/null
-rm -f /tmp/spoke-ca.$$.pem
+rm -f "$ca_pem"
 log "spoke: synchronized ConfigMap osac-keycloak-ca"
 
 # Break-glass cluster-admin via HTPasswd. Keep an existing secret; create the
@@ -193,7 +235,7 @@ for i in "${!idp_names[@]}"; do
               clientSecret:{name:"osac-oidc-client-secret"},
               ca:{name:"osac-keycloak-ca"},
               claims:{preferredUsername:["preferred_username"],
-                      name:["name"], email:["email"]}}
+                      name:["name"], email:["email"], groups:["groups"]}}
             + (if $hint == "" then {} else {extraAuthorizeParameters:{"kc_idp_hint":$hint}} end))}')")
 done
 if [[ $lab_admin_enabled == true ]]; then

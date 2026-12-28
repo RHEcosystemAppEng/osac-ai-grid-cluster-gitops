@@ -19,8 +19,8 @@ nothing sensitive is committed, and no Sealed Secrets are used for this app.
 
 | Live-only resource | Kind | How to mint on a fresh hub |
 |---|---|---|
-| `openshift-config/osac-federation` | Secret (`clientSecret`) | `scripts/osac-single-login/hub-federation.sh` (production mode consumes `OSAC_FEDERATION_SECRET`), or copy from the Keycloak `openshift-oauth-osac` client |
-| `openshift-config/osac-federation-ca` | ConfigMap (`ca.crt`) | The hub ingress serving chain (router-certs-default leaf + ingress-operator CA); `hub-federation.sh` extracts it |
+| `openshift-config/osac-federation` | Secret (`clientSecret`) | `scripts/osac-single-login/hub-federation.sh` (production mode consumes `OSAC_FEDERATION_SECRET`); production source: the OSAC cluster's Secret `ai-grid-osac-federation` (written by `provision-osac-realm.sh`), lab source: the realm client's own secret |
+| `openshift-config/osac-federation-ca` | ConfigMap (`ca.crt`) | Lab: the hub ingress serving chain (router-certs-default leaf + ingress-operator CA), extracted by `hub-federation.sh`. Production: the OSAC Keycloak serving CA (Secret `keycloak/keycloak-tls-cert`, key `ca.crt`) |
 | `maas-db/ai-grid-hub-federation` | Secret | `hub-federation.sh` |
 | `maas-db/ai-grid-proxy-oauth` | Secret | `hub-federation.sh` (with `OSAC_PROXY_REDIRECTS` set) |
 | `ai-grid-provider-console/ai-grid-hub-oauth` | Secret | `scripts/osac-single-login/bff-hub-oauth-secret.sh` |
@@ -41,6 +41,9 @@ would duplicate it and create a second source of truth.
 ## Keycloak realm
 
 The `osac` realm (clients, mappers, group, broker) lives in the running
-Keycloak, not git. The declarative references are
+Keycloak, not git. The lab stand-in is imported from
 `apps/keycloak/components/osac-federation/realm-osac.yaml` (KeycloakRealmImport
-for operator-based Keycloak) and `docs/osac-single-login/README.md`.
+for operator-based Keycloak); the OSAC management cluster's realm is
+provisioned by `scripts/osac-single-login/provision-osac-realm.sh`, which also
+stores the generated client secrets for the hand-off above. See
+`docs/osac-single-login/README.md` for both flows.

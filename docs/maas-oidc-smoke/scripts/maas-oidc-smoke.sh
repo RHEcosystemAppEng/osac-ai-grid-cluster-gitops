@@ -40,6 +40,17 @@ Environment overrides:
   GATEWAY_NAMESPACE     Namespace containing the MaaS Gateway. Defaults to openshift-ingress.
   GATEWAY_NAME          MaaS Gateway resource name. Defaults to maas-default-gateway.
   OIDC_CLIENT_ID        OIDC client ID. Defaults to tenant-demo.
+  OIDC_CLIENT_SECRET_SECRET
+                        "namespace/name" of the Secret holding the OIDC
+                        client's secret, read at key OIDC_CLIENT_SECRET_KEY
+                        (default clientSecret). Without it, the secret is read
+                        from the Keycloak bootstrap Secret's
+                        KEYCLOAK_CLIENT_SECRET key — the value it was minted
+                        with, which goes stale when the client's secret is
+                        rotated. Point at the tenant Secret the MaaS gateway
+                        actually reads (e.g. tenant-demo-oidc-client) whenever
+                        the issuer is not the realm that bootstrap Secret was
+                        minted from.
   INFERENCE_PROMPT      Inference prompt. Defaults to a short deterministic smoke-test prompt.
   INFERENCE_MAX_TOKENS  Maximum tokens for the inference request. Defaults to 32.
   RATE_LIMIT_MAX_PROMPT_TOKENS
@@ -160,6 +171,8 @@ gateway_namespace="${GATEWAY_NAMESPACE:-openshift-ingress}"
 gateway_name="${GATEWAY_NAME:-maas-default-gateway}"
 gateway_kube_context="${GATEWAY_KUBE_CONTEXT:-}"
 client_id="${OIDC_CLIENT_ID:-tenant-demo}"
+oidc_client_secret_secret="${OIDC_CLIENT_SECRET_SECRET:-}"
+oidc_client_secret_key="${OIDC_CLIENT_SECRET_KEY:-clientSecret}"
 gateway_protocol="${GATEWAY_PROTOCOL:-http}"
 gateway_port=80
 case "$gateway_protocol" in
@@ -186,10 +199,21 @@ keycloak_url=$(
   kubectl get configmap "$keycloak_config_map_name" -n "$keycloak_namespace" \
     -o jsonpath='{.data.KEYCLOAK_PUBLIC_URL}'
 )
-client_secret=$(
-  kubectl get secret "$keycloak_secret_name" -n "$keycloak_namespace" \
-    -o jsonpath='{.data.KEYCLOAK_CLIENT_SECRET}' | base64 -d
-)
+if [[ -n "$oidc_client_secret_secret" ]]; then
+  # The OIDC client's secret lives with the MaaS tenant, not the Keycloak
+  # bootstrap Secret (whose KEYCLOAK_CLIENT_SECRET keeps the value it was
+  # minted with and goes stale whenever the client's secret is rotated).
+  client_secret=$(
+    kubectl get secret "${oidc_client_secret_secret%%/*}" \
+      -n "${oidc_client_secret_secret#*/}" \
+      -o jsonpath="{.data.$oidc_client_secret_key}" | base64 -d
+  )
+else
+  client_secret=$(
+    kubectl get secret "$keycloak_secret_name" -n "$keycloak_namespace" \
+      -o jsonpath='{.data.KEYCLOAK_CLIENT_SECRET}' | base64 -d
+  )
+fi
 if [[ -z "$redirect_uri" ]]; then
   redirect_uri=$(
     kubectl get secret "$keycloak_secret_name" -n "$keycloak_namespace" \

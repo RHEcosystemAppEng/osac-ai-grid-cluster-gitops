@@ -295,9 +295,10 @@ oc --kubeconfig "$OSAC_KUBECONFIG" -n keycloak get secret keycloak-tls-cert \
 The `osac-federation-ca` ConfigMap is the hub's single trust anchor for the
 OSAC realm: besides the hub OAuth IdP, the `rhoai` ingress-clusters policy
 templates read it to deliver the CA to Authorino and the MaaS auth proxy, so
-MaaS authentication goes Compliant only after this mint step. The CA is runtime
-trust material (it rotates with the Keycloak serving cert); it is never
-committed, and re-minting after rotation is this same step.
+MaaS authentication goes Compliant only after this mint step and the
+`maas-osac` client secret mint in [MaaS on ingress spokes](#maas-on-ingress-spokes).
+The CA is runtime trust material (it rotates with the Keycloak serving
+cert); it is never committed, and re-minting after rotation is this same step.
 
 OSAC_ISSUER=$OSAC_ISSUER \
 OSAC_PROXY_REDIRECTS="https://ai-grid-provider-console-ai-grid.apps.example.com/oauth/callback" \
@@ -358,11 +359,24 @@ org-scoped `MaaSSubscription` / `MaaSAuthPolicy`).
 
 The OSAC-owned `maas-osac` client secret is retrieved from the OSAC Keycloak
 admin UI; the current `keycloak-client-secrets` Secret contains automation
-clients and has no `maas-osac` key. For the lab integration, an operator enters
-the secret at a hidden prompt and seals it with the OSAC Keycloak TLS CA from
-`keycloak/keycloak-tls-cert` (`ca.crt`). Git stores only ciphertext in the hub
-Secret `maas-db/maas-osac-client-secret`; the `maas-osac-oidc-config`
-ConfigMap supplies the issuer URL.
+clients and has no `maas-osac` key. An operator enters the secret at a hidden
+prompt and mints it into the hub Secret `maas-db/maas-osac-client-secret`; the
+`maas-osac-oidc-config` ConfigMap supplies the issuer URL. Like the realm CA,
+the client secret is runtime material: it rotates with the realm, so it is
+never committed, and the MaaS chain depends on this mint step.
+
+```bash
+read -r -s -p 'Enter the maas-osac client secret: ' maas_osac_client_secret
+printf '\n'
+oc -n maas-db create secret generic maas-osac-client-secret \
+  --from-literal=clientSecret="$maas_osac_client_secret" \
+  --dry-run=client -o yaml | oc apply -f -
+unset maas_osac_client_secret
+```
+
+With the sealed client secret gone, the Sealed Secrets controller has no
+consumer; remove its Application and the `sealed-secrets` namespace from the
+hub once the SealedSecret is pruned.
 
 Before relying on the issuer switch, verify a fresh `maas-osac` access token
 contains `aud: maas-api`, `token_use: access`, `groups`, and a **top-level**

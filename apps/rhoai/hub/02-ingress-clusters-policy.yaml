@@ -188,8 +188,8 @@ spec:
                     clientSecretRef:
                       name: tenant-demo-oidc-client
                       key: clientSecret
-                    # The OSAC-owned issuer is configured on the hub. Its client secret and TLS CA
-                    # are delivered separately as a SealedSecret-backed hub Secret.
+                    # The OSAC-owned issuer is configured on the hub; its client secret
+                    # and TLS CA are runtime material minted by the federation runbook.
                     issuerUrl: '{{hub fromConfigMap "maas-db" "maas-osac-oidc-config" "issuerUrl" hub}}'
 
     - objectDefinition:

@@ -419,8 +419,8 @@ MaaS validates incoming tokens against an AITenant's OIDC configuration, enforce
 
 Client secret handling:
 - Retrieve the `maas-osac` client secret from the OSAC Keycloak admin UI (the grid's `keycloak-client-secrets` Secret has **no** `maas-osac` key)
-- Seal it with the OSAC Keycloak TLS CA into `maas-db/maas-osac-client-secret` (ciphertext-only in git; `ca.crt` + `clientSecret` keys)
-- **Re-seal per cluster** — Sealed Secrets ciphertext is cluster-scoped (ciphertext from one lab cluster could never decrypt on the next)
+- Mint it into `maas-db/maas-osac-client-secret` on each hub (hidden prompt, `oc apply`); it is runtime material like the realm CA, so it is never committed
+- **Re-mint per cluster after the realm rotates the client secret** — the MaaS chain stays Compliant only while this Secret matches the realm
 
 **Verify the claim contract on a live token before flipping the policy:**
 

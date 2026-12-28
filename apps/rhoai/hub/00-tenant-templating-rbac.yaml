@@ -6,6 +6,41 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"
 ---
+# The OSAC realm CA that the ingress-clusters policy templates read.
+# Minted live by the federation runbook, never committed.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rhoai-tenant-templating-federation-ca
+  namespace: openshift-config
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    resourceNames:
+      - osac-federation-ca
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rhoai-tenant-templating-federation-ca
+  namespace: openshift-config
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+subjects:
+  - kind: ServiceAccount
+    name: rhoai-tenant-templating
+    namespace: redhat-ai-grid
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rhoai-tenant-templating-federation-ca
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

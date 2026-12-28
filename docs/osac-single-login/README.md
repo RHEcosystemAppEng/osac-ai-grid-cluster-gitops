@@ -290,6 +290,14 @@ oc --kubeconfig "$OSAC_KUBECONFIG" -n keycloak get secret keycloak-tls-cert \
   -o jsonpath='{.data.ca\.crt}' | base64 -d \
   | oc -n openshift-config create configmap osac-federation-ca \
       --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml | oc apply -f -
+```
+
+The `osac-federation-ca` ConfigMap is the hub's single trust anchor for the
+OSAC realm: besides the hub OAuth IdP, the `rhoai` ingress-clusters policy
+templates read it to deliver the CA to Authorino and the MaaS auth proxy, so
+MaaS authentication goes Compliant only after this mint step. The CA is runtime
+trust material (it rotates with the Keycloak serving cert); it is never
+committed, and re-minting after rotation is this same step.
 
 OSAC_ISSUER=$OSAC_ISSUER \
 OSAC_PROXY_REDIRECTS="https://ai-grid-provider-console-ai-grid.apps.example.com/oauth/callback" \

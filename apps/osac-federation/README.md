@@ -24,10 +24,13 @@ nothing sensitive is committed, and no Sealed Secrets are used for this app.
 | `maas-db/ai-grid-hub-federation` | Secret | `hub-federation.sh` |
 | `maas-db/ai-grid-proxy-oauth` | Secret | `hub-federation.sh` (with `OSAC_PROXY_REDIRECTS` set) |
 | `ai-grid-provider-console/ai-grid-hub-oauth` | Secret | `scripts/osac-single-login/bff-hub-oauth-secret.sh` |
-| `OAuthClient/ai-grid-proxy` `spec.secret` | field | `oc patch oauthclient ai-grid-proxy --type=merge -p '{"secret":"<ai-grid-hub-oauth clientSecret>"}'` |
+| `OAuthClient/ai-grid-proxy` `spec.secret` | field | `hub-federation.sh` (with `OSAC_PROXY_REDIRECTS`), or `oc patch oauthclient ai-grid-proxy --type=merge` with the same value as `ai-grid-hub-oauth/clientSecret` |
 
-Argo does not manage untracked fields, so on the live cluster these values are
-left alone. The OAuth CR (`manifests/30-…`) references them **by name only**.
+Sync this app first: it creates `OAuthClient/ai-grid-proxy`; only its `secret`
+is minted live. The Application's `ignoreDifferences` (see `application.yaml`)
+keeps that field out of every sync, and the other values above are untracked
+fields, left alone on the live cluster. The OAuth CR (`manifests/30-…`)
+references them **by name only**.
 
 ## Spokes
 

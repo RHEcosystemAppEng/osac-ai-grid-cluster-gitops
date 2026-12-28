@@ -20,6 +20,14 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: openshift-config
+  # The BFF OAuthClient's secret is minted live (manifests/20-…oauthclient…).
+  # Ignoring the field keeps every sync from stripping it, including hubs where
+  # an older apply recorded the secret in last-applied.
+  ignoreDifferences:
+    - group: oauth.openshift.io
+      kind: OAuthClient
+      jsonPointers:
+        - /secret
   syncPolicy:
     # prune: false on purpose -- this app owns the cluster's login
     # configuration; deleting the app must not remove the OAuth IdPs and lock

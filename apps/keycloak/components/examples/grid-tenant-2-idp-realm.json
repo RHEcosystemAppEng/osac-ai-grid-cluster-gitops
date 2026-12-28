@@ -66,17 +66,39 @@
         "providerId": "java-keystore",
         "subComponents": {},
         "config": {
-          "kid": ["4a4ac51a-0896-4d94-a5f8-f499a41d1d12"],
-          "priority": ["1000"],
-          "enabled": ["true"],
-          "active": ["true"],
-          "algorithm": ["RS256"],
-          "keyUse": ["SIG"],
-          "keystore": ["/opt/keycloak/data/grid-tenant-2-idp/keystore.jks"],
-          "keystoreType": ["JKS"],
-          "keystorePassword": ["${KEYCLOAK_SIGNING_KEYSTORE_PASSWORD}"],
-          "keyAlias": ["grid-tenant-2-idp-signing"],
-          "keyPassword": ["${KEYCLOAK_SIGNING_KEYSTORE_PASSWORD}"]
+          "kid": [
+            "4a4ac51a-0896-4d94-a5f8-f499a41d1d12"
+          ],
+          "priority": [
+            "1000"
+          ],
+          "enabled": [
+            "true"
+          ],
+          "active": [
+            "true"
+          ],
+          "algorithm": [
+            "RS256"
+          ],
+          "keyUse": [
+            "SIG"
+          ],
+          "keystore": [
+            "/opt/keycloak/data/grid-tenant-2-idp/keystore.jks"
+          ],
+          "keystoreType": [
+            "JKS"
+          ],
+          "keystorePassword": [
+            "${KEYCLOAK_SIGNING_KEYSTORE_PASSWORD}"
+          ],
+          "keyAlias": [
+            "grid-tenant-2-idp-signing"
+          ],
+          "keyPassword": [
+            "${KEYCLOAK_SIGNING_KEYSTORE_PASSWORD}"
+          ]
         }
       }
     ],
@@ -86,7 +108,9 @@
         "providerId": "declarative-user-profile",
         "subComponents": {},
         "config": {
-          "kc.user.profile.config": ["{\"unmanagedAttributePolicy\":\"ADMIN_EDIT\"}"]
+          "kc.user.profile.config": [
+            "{\"unmanagedAttributePolicy\":\"ADMIN_EDIT\"}"
+          ]
         }
       }
     ]
@@ -94,14 +118,24 @@
   "roles": {
     "client": {
       "saas-broker": [
-        { "name": "admins", "description": "Administers the organization in AI Grid: sent in the roles claim." },
-        { "name": "users", "description": "Uses the organization's models in AI Grid: sent in the roles claim." }
+        {
+          "name": "admins",
+          "description": "Administers the organization in AI Grid: sent in the roles claim."
+        },
+        {
+          "name": "users",
+          "description": "Uses the organization's models in AI Grid: sent in the roles claim."
+        }
       ]
     }
   },
   "groups": [
-    { "name": "ai-grid-users" },
-    { "name": "ai-grid-bob" }
+    {
+      "name": "ai-grid-users"
+    },
+    {
+      "name": "ai-grid-bob"
+    }
   ],
   "users": [
     {
@@ -116,7 +150,9 @@
         "/ai-grid-users"
       ],
       "clientRoles": {
-        "saas-broker": ["users"]
+        "saas-broker": [
+          "users"
+        ]
       },
       "credentials": [
         {
@@ -139,7 +175,9 @@
         "/ai-grid-bob"
       ],
       "clientRoles": {
-        "saas-broker": ["users"]
+        "saas-broker": [
+          "users"
+        ]
       },
       "credentials": [
         {
@@ -158,8 +196,16 @@
       "firstName": "Carol",
       "lastName": "Tenant",
       "clientRoles": {
-        "saas-broker": ["admins"],
-        "realm-management": ["view-users", "query-users", "query-groups", "query-clients", "manage-users"]
+        "saas-broker": [
+          "admins"
+        ],
+        "realm-management": [
+          "view-users",
+          "query-users",
+          "query-groups",
+          "query-clients",
+          "manage-users"
+        ]
       },
       "credentials": [
         {

@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  # The OSAC Fulfillment instance's presence on the hub: the ServiceAccount
+  # whose kubeconfig the instance registers as its MaaS Hub credentials, with
+  # the hub-side access its operator needs to observe ManagedClusters. The
+  # kubeconfig Secret itself is minted in-cluster and stored in the instance's
+  # secret vault, never in this repository.
+  # Discovered automatically by the bootstrap ApplicationSet.
+  name: osac-fulfillment
+  namespace: openshift-gitops
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+    targetRevision: deploy/ai-dev07
+    path: apps/osac-fulfillment/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: osac-fulfillment
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+    syncOptions:
+      - CreateNamespace=true

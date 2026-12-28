@@ -1,0 +1,128 @@
+# Hub-side access for the OSAC operator's MaaS observer, which reads the hub
+# through the MaaS Hub WorkloadCluster's kubeconfig:
+#
+# ManagedClusters are observed (identity claim, availability, capacity,
+# version, console URL) and patched to reconcile the desired ai-grid/* and
+# location labels, the ai-grid/* annotations, and hubAcceptsClient acceptance
+# recorded in spoke registrations. No create, update or delete: detaching a
+# cluster or changing other spec fields is not part of the projection.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: osac-fulfillment-observer
+rules:
+  - apiGroups: [cluster.open-cluster-management.io]
+    resources: [managedclusters]
+    verbs: [get, list, watch, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: osac-fulfillment-observer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: osac-fulfillment-observer
+subjects:
+  - kind: ServiceAccount
+    name: osac-fulfillment-observer
+    namespace: osac-fulfillment
+---
+# The provisioning report comes from the root ai-grid-ready Policy. The
+# observer keeps an informer on it to refresh each spoke's provisioning state.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: osac-fulfillment-observer
+  namespace: ai-grid-policies
+rules:
+  - apiGroups: [policy.open-cluster-management.io]
+    resources: [policies]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: osac-fulfillment-observer
+  namespace: ai-grid-policies
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: osac-fulfillment-observer
+subjects:
+  - kind: ServiceAccount
+    name: osac-fulfillment-observer
+    namespace: osac-fulfillment
+---
+# GPU inventory is read through ACM Search (search-v2), the hub's index of
+# every managed cluster's resources. Before querying, the observer validates
+# that the Search Route serves only the Search backend, listing Routes in the
+# Search namespace and reading the serving IngressControllers, so its hub
+# credentials are never sent to a Route that can serve other content.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: osac-fulfillment-observer
+  namespace: open-cluster-management
+rules:
+  - apiGroups: [route.openshift.io]
+    resources: [routes]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: osac-fulfillment-observer
+  namespace: open-cluster-management
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: osac-fulfillment-observer
+subjects:
+  - kind: ServiceAccount
+    name: osac-fulfillment-observer
+    namespace: osac-fulfillment
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: osac-fulfillment-observer
+  namespace: openshift-ingress-operator
+rules:
+  - apiGroups: [operator.openshift.io]
+    resources: [ingresscontrollers]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: osac-fulfillment-observer
+  namespace: openshift-ingress-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: osac-fulfillment-observer
+subjects:
+  - kind: ServiceAccount
+    name: osac-fulfillment-observer
+    namespace: osac-fulfillment
+---
+# global-search-user is ACM's own ClusterRole for Search: get on
+# searches/allManagedData, which Search reads as "may see every managed
+# cluster's indexed resources". That is broader than the GPU nodes the
+# observer asks for (it includes the names and labels of every spoke's
+# Secrets and ConfigMaps, not their contents). The observer's token is held
+# in the Fulfillment instance's secret vault and is reachable by no console
+# user, which is why the broader scope is acceptable here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: osac-fulfillment-observer-search
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: global-search-user
+subjects:
+  - kind: ServiceAccount
+    name: osac-fulfillment-observer
+    namespace: osac-fulfillment

@@ -1,0 +1,62 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  # Generates one Application per inference-only spoke for the
+  # facebook-opt-125m sample model.
+  name: acm-models-facebook-opt-125m
+  namespace: openshift-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    # Sites where models run, minus the combined hub: membership comes from
+    # the Placement (apps/ai-grid-spokes), the role from the cluster Secret.
+    - matrix:
+        generators:
+          - clusterDecisionResource:
+              configMapRef: acm-placement
+              labelSelector:
+                matchLabels:
+                  cluster.open-cluster-management.io/placement: ai-grid-inference
+              requeueAfterSeconds: 60
+          - clusters:
+              # The cluster's Argo CD Secret, for its labels: a hub that is also a site syncs
+              # through the in-cluster API, not the ACM cluster proxy.
+              selector:
+                matchLabels:
+                  apps.open-cluster-management.io/acm-cluster: "true"
+                  name: '{{ .clusterName }}'
+                matchExpressions:
+                  - key: ai-grid/role
+                    operator: In
+                    values: [inference]
+  syncPolicy:
+    applicationsSync: sync
+    preserveResourcesOnDeletion: false
+  template:
+    metadata:
+      name: 'acm-models-facebook-opt-125m-{{.name}}'
+      namespace: openshift-gitops
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
+        targetRevision: deploy/ai-dev07
+        path: apps/acm-models/facebook-opt-125m
+      destination:
+        server: '{{ if eq (index .metadata.labels "local-cluster") "true" }}https://kubernetes.default.svc{{ else }}{{ .server }}{{ end }}'
+        namespace: ai-grid-internal-models
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 10
+          backoff:
+            duration: 30s
+            factor: 2
+            maxDuration: 10m
+        syncOptions:
+          - SkipDryRunOnMissingResource=true

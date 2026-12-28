@@ -1,8 +1,9 @@
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
-  # Generates one Application for every AI Grid site where models run.
-  name: acm-models-facebook-opt-125m
+  # Generates one Application per inference-only spoke for the `dec` model,
+  # the serving backend of the MaaS `dec-preview` catalog entry.
+  name: acm-models-dec
   namespace: openshift-gitops
   annotations:
     argocd.argoproj.io/sync-wave: "3"
@@ -10,7 +11,8 @@ spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
-    # Sites where models run: role inference or combined (apps/ai-grid-spokes).
+    # Sites where models run, minus the combined hub: membership comes from
+    # the Placement (apps/ai-grid-spokes), the role from the cluster Secret.
     - matrix:
         generators:
           - clusterDecisionResource:
@@ -20,28 +22,30 @@ spec:
                   cluster.open-cluster-management.io/placement: ai-grid-inference
               requeueAfterSeconds: 60
           - clusters:
-              # The cluster's Argo CD Secret, for its labels: a hub that is also a site syncs
-              # through the in-cluster API, not the ACM cluster proxy.
               selector:
                 matchLabels:
                   apps.open-cluster-management.io/acm-cluster: "true"
                   name: '{{ .clusterName }}'
+                matchExpressions:
+                  - key: ai-grid/role
+                    operator: In
+                    values: [inference]
   syncPolicy:
     applicationsSync: sync
     preserveResourcesOnDeletion: false
   template:
     metadata:
-      name: 'acm-models-facebook-opt-125m-{{.name}}'
+      name: 'acm-models-dec-{{.name}}'
       namespace: openshift-gitops
     spec:
       project: default
       source:
         repoURL: https://github.com/RHEcosystemAppEng/osac-ai-grid-cluster-gitops.git
-        targetRevision: main
-        path: apps/acm-models/facebook-opt-125m
+        targetRevision: deploy/ai-dev07
+        path: apps/acm-models/dec
       destination:
         server: '{{ if eq (index .metadata.labels "local-cluster") "true" }}https://kubernetes.default.svc{{ else }}{{ .server }}{{ end }}'
-        namespace: models-as-a-service
+        namespace: ai-grid-internal-models
       syncPolicy:
         automated:
           prune: true
@@ -53,5 +57,4 @@ spec:
             factor: 2
             maxDuration: 10m
         syncOptions:
-          - CreateNamespace=true
           - SkipDryRunOnMissingResource=true

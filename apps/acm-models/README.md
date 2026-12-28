@@ -4,10 +4,13 @@ This app owns the internal `LLMInferenceService` deployment and its
 model-facing MaaS resources. Supporting namespaces, NetworkPolicies, and the
 Grid `ExternalProvider` are owned by the RHOAI apps.
 
-The sample model goes to AI Grid sites where models run (Placement
-`ai-grid-inference`), and its MaaS objects to sites that run MaaS
-(`ai-grid-ingress`); both Placements are `apps/ai-grid-spokes`'. An unlabelled
-hub gets neither.
+The repo's models are `dec` (the serving backend of the MaaS `dec-preview`
+catalog entry) and the `facebook-opt-125m` sample. Each deploys through its
+own ApplicationSet (`hub/<model>-03-applicationset.yaml`) to inference-only
+spokes: Placement `ai-grid-inference` for membership plus `ai-grid/role=inference`
+from the cluster Secret, so the combined hub runs no model pods. Their MaaS
+objects go to sites that run MaaS (`ai-grid-ingress`); both Placements are
+`apps/ai-grid-spokes`'. An unlabelled hub gets neither.
 
 ## Chat completions
 
@@ -99,7 +102,8 @@ with no MaaS entry: delete its LLMInferenceService by hand.
 
 `apps/ai-grid-policies` reports the catalog's state back to the hub, where the console reads it:
 
-- `ai-grid-models-status`: each LLMInferenceService is Ready.
+- `ai-grid-models-status`: each LLMInferenceService is Ready, and each
+  InferenceProvider the model controller publishes is Available.
 - `ai-grid-catalog-status`: each MaaSModelRef and ExternalModel is Ready, and each MaaSSubscription and
   MaaSAuthPolicy is Active.
 

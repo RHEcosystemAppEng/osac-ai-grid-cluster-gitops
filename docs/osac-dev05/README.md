@@ -35,8 +35,13 @@ Or against the live release directly:
 
 ```bash
 helm upgrade osac osac/osac-installer/charts/osac -n osac \
-  --reuse-values -f docs/osac-dev05/instance-ai-grid-plugin.yaml --dry-run
+  --reuse-values --take-ownership \
+  -f docs/osac-dev05/instance-ai-grid-plugin.yaml --dry-run
 ```
+
+`--take-ownership` is needed once: the plugin ConfigMap was originally applied
+by hand, so it carries no Helm ownership labels. After the first successful
+upgrade the release owns it and the flag is no longer required.
 
 Check the dry-run diff before applying: it must show **no removal** of ConfigMap
 `osac-ui-plugins` and no change of the UI deployment's `api-ca-bundle` volume

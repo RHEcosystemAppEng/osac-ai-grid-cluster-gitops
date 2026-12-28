@@ -1,0 +1,56 @@
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: dec
+  # Namespace is fixed since it needs to be allowed in the Gateway allowed routes and the namespace itself
+  # has to have configurations to allow Grid binding.
+  namespace: ai-grid-internal-models
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  baseRefs:
+    - name: v3-6-0-kserve-config-llm-template-cpu
+  model:
+    uri: hf://ibm-granite/granite-3.3-2b-instruct
+    # Name needs to match the dec-preview ExternalModel target model name
+    name: dec
+  replicas: 1
+  router:
+    scheduler:
+      template:
+        containers:
+          - name: main
+            args:
+              - --metrics-cert-dir=/var/run/kserve/tls
+    route: { }
+    gateway:
+      refs:
+        - name: openshift-ai-inference
+          namespace: openshift-ingress
+  template:
+    # The 3.6 base preset adds pvc-evictor, which exits without /kv-cache.
+    volumes:
+      - name: kv-cache
+        emptyDir: {}
+    containers:
+      - name: pvc-evictor
+        volumeMounts:
+          - name: kv-cache
+            mountPath: /kv-cache
+          - name: kv-cache
+            mountPath: /kv-cache/kv/model-cache/models
+            subPath: models
+      - name: main
+        # Lab override: RHAI vllm-cpu needs registry.stage; use upstream CPU image.
+        image: docker.io/vllm/vllm-openai-cpu:latest-x86_64
+        # granite-3.3-2b-instruct ships its own chat template and ends its
+        # replies, so no template or generation cap is set.
+        env:
+          - name: VLLM_CPU_KVCACHE_SPACE
+            value: "12"
+          - name: OMP_NUM_THREADS
+            value: "4"
+        resources:
+          requests:
+            cpu: '4'
+            memory: 16Gi

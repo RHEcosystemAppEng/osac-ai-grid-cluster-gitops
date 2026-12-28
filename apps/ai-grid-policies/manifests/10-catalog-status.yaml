@@ -7,7 +7,10 @@
 # ConfigurationPolicy looks up every object of one kind in one namespace, with
 # a managed-cluster template, and checks its readiness, so it lists no names
 # and needs no change when the catalog changes. A namespace with none of the
-# kind is Compliant.
+# kind is Compliant. The models-status Policy also checks the cluster-scoped
+# InferenceProviders the model controller publishes, so serving being active,
+# not just the model being Ready, is visible from the hub; an inference site
+# with none is Compliant (an ingress site never sees the kind deployed).
 #
 # The backend reads each cluster's copy (namespace <cluster>, name
 # ai-grid-policies.<policy>) and takes the per-object result from the status
@@ -43,6 +46,22 @@ spec:
                 kind: LLMInferenceService
                 metadata: { name: '{{ .metadata.name }}', namespace: '{{ .metadata.namespace }}' }
                 status: { conditions: [{ type: Ready, status: "True" }] }
+            {{- end }}
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: providers-available
+        spec:
+          severity: low
+          object-templates-raw: |
+            {{- range (lookup "grid.praxis.fast/v1alpha1" "InferenceProvider" "" "").items }}
+            - complianceType: musthave
+              objectDefinition:
+                apiVersion: grid.praxis.fast/v1alpha1
+                kind: InferenceProvider
+                metadata: { name: '{{ .metadata.name }}' }
+                status: { phase: Available }
             {{- end }}
 ---
 apiVersion: policy.open-cluster-management.io/v1

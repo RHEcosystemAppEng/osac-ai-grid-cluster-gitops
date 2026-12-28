@@ -7,7 +7,8 @@ metadata:
     argocd.argoproj.io/sync-wave: "3"
 ---
 # The OSAC realm CA that the ingress-clusters policy templates read.
-# Minted live by the federation runbook, never committed.
+# Minted live by the federation runbook, never committed. The fromConfigMap
+# lookup needs list/watch on the namespace's configmaps, like the maas-db Role.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -24,6 +25,13 @@ rules:
       - osac-federation-ca
     verbs:
       - get
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - list
+      - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

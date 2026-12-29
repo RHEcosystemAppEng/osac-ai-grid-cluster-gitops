@@ -25,7 +25,7 @@ These are not supported for production. They have no backup, sizing or upgrade p
 
 The tenant Policy copies the OSAC Keycloak client secret into
 `models-as-a-service/tenant-demo-oidc-client` and references it from
-`AITenant.spec.oidc.clientSecretRef`. The sealed source is
+`AITenant.spec.oidc.clientSecretRef`. The source is the runbook-minted
 `maas-db/maas-osac-client-secret`; the issuer is configured in
 `maas-db/maas-osac-oidc-config`. The demo Keycloak installed by this app is not
 the MaaS issuer.
@@ -40,6 +40,7 @@ client. It does not configure the OSAC-owned `maas-osac` client used by MaaS.
 ## Current limits
 
 The demo database and Gateway hostnames are policy-driven. Policies write the
-database Secret and Redis Secret. MaaS OIDC uses the configured OSAC issuer and
-its sealed client and CA material. Using your own services means changing those
-Policies. Nothing here has run against user-owned services.
+database Secret and Redis Secret. MaaS OIDC uses the configured OSAC issuer,
+the runbook-minted client secret, and the realm CA minted into
+`openshift-config/osac-federation-ca`. Using your own services means changing
+those Policies. Nothing here has run against user-owned services.

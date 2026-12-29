@@ -8,8 +8,7 @@ metadata:
   name: osac-federation
   namespace: openshift-gitops
   annotations:
-    # After sealed-secrets and the console (the CRB's ClusterRole comes from
-    # the console chart).
+    # After the console (the CRB's ClusterRole comes from the console chart).
     argocd.argoproj.io/sync-wave: "4"
 spec:
   project: default

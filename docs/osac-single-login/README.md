@@ -150,6 +150,22 @@ and `SPOKE_TLS_SERVER_NAME` when the kubeconfig API endpoints need overrides.
 If `keycloak-secrets` is absent in the selected namespace, the helper prompts
 for the Keycloak admin username and password; the password prompt does not echo.
 
+With `OSAC_ISSUER` set, the same script runs against the OSAC management
+cluster's realm instead of the grid's stand-in: the client secret comes from
+the federation Secret `provision-osac-realm.sh` wrote (`ai-grid-osac-federation`,
+key `hub-oauth-client-secret`), the CA from that cluster's Keycloak serving
+chain (`keycloak-tls-cert`, or `OSAC_CA_FILE`), and the Keycloak side is not
+touched — the spoke callbacks are already registered on the
+`openshift-oauth-osac` client by `provision-osac-realm.sh`:
+
+```sh
+OSAC_KUBECONFIG=/path/to/osac-cluster.kubeconfig \
+OSAC_ISSUER=https://keycloak.example.com/realms/osac \
+SPOKE_KUBECONFIG=/path/to/spoke.kubeconfig \
+OSAC_TENANT_IDPS='osac=grid-tenant-1-idp' \
+  scripts/osac-single-login/spoke-portal-oauth.sh
+```
+
 In the legacy flow, the BFF forwards the OpenShift identity, so `/v1/models`
 uses OpenShift groups rather than Keycloak claims. The direct OSAC OIDC flow is
 intended to pass OSAC token claims; keep the temporary OCP Group until the live
@@ -262,11 +278,36 @@ Hand off trust into the hub `openshift-config` namespace, then:
 
 ```bash
 export OSAC_ISSUER=https://keycloak.example.com/realms/osac
-# Secret osac-federation (clientSecret) + ConfigMap osac-federation-ca (ca.crt) already on hub
+export OSAC_KUBECONFIG=/path/to/osac-cluster.kubeconfig
+
+# Trust material: the client secret provision-osac-realm.sh stored on the OSAC
+# cluster, and the Keycloak serving CA.
+oc --kubeconfig "$OSAC_KUBECONFIG" -n keycloak get secret ai-grid-osac-federation \
+  -o jsonpath='{.data.hub-oauth-client-secret}' | base64 -d \
+  | oc -n openshift-config create secret generic osac-federation \
+      --from-file=clientSecret=/dev/stdin --dry-run=client -o yaml | oc apply -f -
+oc --kubeconfig "$OSAC_KUBECONFIG" -n keycloak get secret keycloak-tls-cert \
+  -o jsonpath='{.data.ca\.crt}' | base64 -d \
+  | oc -n openshift-config create configmap osac-federation-ca \
+      --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml | oc apply -f -
+```
+
+The `osac-federation-ca` ConfigMap is the hub's single trust anchor for the
+OSAC realm: besides the hub OAuth IdP, the `rhoai` ingress-clusters policy
+templates read it to deliver the CA to Authorino and the MaaS auth proxy, so
+MaaS authentication goes Compliant only after this mint step and the
+`maas-osac` client secret mint in [MaaS on ingress spokes](#maas-on-ingress-spokes).
+The CA is runtime trust material (it rotates with the Keycloak serving
+cert); it is never committed, and re-minting after rotation is this same step.
+
 OSAC_ISSUER=$OSAC_ISSUER \
 OSAC_PROXY_REDIRECTS="https://ai-grid-provider-console-ai-grid.apps.example.com/oauth/callback" \
   ./scripts/osac-single-login/hub-federation.sh
 ```
+
+The spoke flow gained the same production mode: with `OSAC_ISSUER` set, it
+consumes the client secret and CA from the OSAC cluster and never mutates the
+realm (see [Legacy spoke OpenShift OAuth flow](#legacy-spoke-openshift-oauth-flow)).
 
 ### Hand hub OAuth secret to the BFF
 
@@ -318,11 +359,24 @@ org-scoped `MaaSSubscription` / `MaaSAuthPolicy`).
 
 The OSAC-owned `maas-osac` client secret is retrieved from the OSAC Keycloak
 admin UI; the current `keycloak-client-secrets` Secret contains automation
-clients and has no `maas-osac` key. For the lab integration, an operator enters
-the secret at a hidden prompt and seals it with the OSAC Keycloak TLS CA from
-`keycloak/keycloak-tls-cert` (`ca.crt`). Git stores only ciphertext in the hub
-Secret `maas-db/maas-osac-client-secret`; the `maas-osac-oidc-config`
-ConfigMap supplies the issuer URL.
+clients and has no `maas-osac` key. An operator enters the secret at a hidden
+prompt and mints it into the hub Secret `maas-db/maas-osac-client-secret`; the
+`maas-osac-oidc-config` ConfigMap supplies the issuer URL. Like the realm CA,
+the client secret is runtime material: it rotates with the realm, so it is
+never committed, and the MaaS chain depends on this mint step.
+
+```bash
+read -r -s -p 'Enter the maas-osac client secret: ' maas_osac_client_secret
+printf '\n'
+oc -n maas-db create secret generic maas-osac-client-secret \
+  --from-literal=clientSecret="$maas_osac_client_secret" \
+  --dry-run=client -o yaml | oc apply -f -
+unset maas_osac_client_secret
+```
+
+With the sealed client secret gone, the Sealed Secrets controller has no
+consumer; remove its Application and the `sealed-secrets` namespace from the
+hub once the SealedSecret is pruned.
 
 Before relying on the issuer switch, verify a fresh `maas-osac` access token
 contains `aud: maas-api`, `token_use: access`, `groups`, and a **top-level**
@@ -340,9 +394,12 @@ restored:
   `aud=maas-api`, `token_use=access`, top-level `org_id`, `groups`).
 - A `saas` / `tenant-demo` token gets 401.
 
-See also the [MaaS OIDC smoke](../maas-oidc-smoke/README.md) test, which
-still documents the legacy `saas` / `tenant-demo` path until it is
-retargeted.
+See also the [MaaS OIDC smoke](../maas-oidc-smoke/README.md) test. Point it at
+the `osac` realm with `OIDC_CLIENT_ID=maas-osac` and
+`OIDC_CLIENT_SECRET_SECRET=<namespace>/<secret>` so the client secret is read
+from the Secret the MaaS gateway uses (e.g. `models-as-a-service/tenant-demo-oidc-client`)
+— the Keycloak bootstrap Secret's `KEYCLOAK_CLIENT_SECRET` keeps the value it
+was minted with and goes stale whenever the client's secret is rotated.
 
 ### Rollback
 

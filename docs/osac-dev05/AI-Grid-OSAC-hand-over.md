@@ -94,7 +94,7 @@ The AI Grid plugin is now deployed in namespace `osac` and registered with the O
 
 For the browser, proxy, plugin backend, and Fulfillment request paths, see the UI flow diagram (`AI-Grid-UI-WorkloadCluster-flow.md`, kept in the change workspace, not this repository).
 
-The plugin uses Fulfillment for WorkloadCluster inventory. Its `clusters` source is `fulfillment`, and `writesPaused: [clusters]` keeps it read-only for the initial verification. There are currently no WorkloadCluster resources in namespace `osac`, so the cluster page will be empty until registrations are projected into this Fulfillment instance.
+The plugin uses Fulfillment for WorkloadCluster inventory. Its `clusters` source is `fulfillment`. The ai-dev07 hub and its three spokes are projected as WorkloadCluster resources in namespace `osac`, so the cluster page lists them.
 
 ### Plugin deployment details
 
@@ -106,8 +106,8 @@ The plugin chart is `osac/osac-ui/plugins/ai-grid/charts/ai-grid-provider-consol
 | AI Grid provider backend sidecar | `ghcr.io/ai-grid-cloud/ai-grid-provider-backend:sha-eb1acde5a4825a524b86ee774d2d3db6f444b17c` (pinned digest `sha256:70a937d52c9e08d738653cd43d6d887630ceac03e892090ba8dfee04cdf84226`) |
 | Standalone OAuth proxy | Not deployed; plugin mode uses the OSAC UI login and proxy. |
 
-The plugin chart's values set `console.plugin.enabled=true`, the OSAC Keycloak issuer and client ID, `console.plugin.apiRouting.clusters=fulfillment`, and `console.plugin.apiRouting.writesPaused=[clusters]`. The provider backend remains part of the chart for its provider-backed APIs; the WorkloadCluster screen calls the OSAC UI proxy at `/api/fulfillment` and does not use that backend. The chart's backend Keycloak Secret is `ai-grid-backend-keycloak`; its credentials were copied from the existing Keycloak admin Secret in-cluster and are not recorded here.
+The plugin chart's values set `console.plugin.enabled=true`, the OSAC Keycloak issuer and client ID, and `console.plugin.apiRouting.clusters=fulfillment`. The `writesPaused: [clusters]` guard was removed from the live release after the cluster list and status projection were verified, and a label-only cluster update was confirmed to reconcile onto the ManagedCluster on the hub. The provider backend remains part of the chart for its provider-backed APIs; the WorkloadCluster screen calls the OSAC UI proxy at `/api/fulfillment` and does not use that backend. The chart's backend Keycloak Secret is `ai-grid-backend-keycloak`; its credentials were copied from the existing Keycloak admin Secret in-cluster and are not recorded here.
 
 The OSAC UI was registered using the maintainer-documented `plugins` configuration shape. The live `osac` umbrella release's current chart does not match its installed values schema, and a dry-run showed it would change unrelated resources; therefore the plugin ConfigMap and UI Deployment were updated directly. The UI's API CA bundle was extended with the OpenShift service CA so its proxy can verify the plugin Service certificate. The `ui.plugins` entry and the `ui.api.fulfillment.certs.caBundle.configMap` setting that match these live settings are persisted in [instance-ai-grid-plugin.yaml](instance-ai-grid-plugin.yaml); see the [README](README.md) for how to apply them, or Helm may remove the plugin registration on the next upgrade.
 
-The ai-dev07 ACM hub and its MaaS spokes are registered in this Fulfillment instance; the cluster list shows them through the `fulfillment` source. See [maas-hub-registration.md](maas-hub-registration.md) for the pieces and the verification commands. Cluster updates remain paused until the list and identity/status projection are verified.
+The ai-dev07 ACM hub and its MaaS spokes are registered in this Fulfillment instance; the cluster list shows them through the `fulfillment` source. See [maas-hub-registration.md](maas-hub-registration.md) for the pieces and the verification commands.

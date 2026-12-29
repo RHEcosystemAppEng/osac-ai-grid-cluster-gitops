@@ -57,6 +57,11 @@ Kubernetes task that runs to completion.
   and database without sharing credentials with the API database user.
 - Keycloak connects to `maas-db-rw` with TLS and verifies the server against
   the existing `maas-db-ca` Secret.
+- Keycloak verifies outbound broker TLS against `KC_TRUSTSTORE_PATHS`, the
+  optional `keycloak-ingress-ca` Secret mount. The AI Grid single-login
+  provisioning script populates it with the serving chain of the Keycloak
+  route that the brokers call; until then the JDK and service-account CAs
+  apply.
 - The default install imports the core `saas` broker realm and the example
   `grid-tenant-1-idp` and `grid-tenant-2-idp` realms, each when it does not
   exist. The `core` overlay excludes the examples. See

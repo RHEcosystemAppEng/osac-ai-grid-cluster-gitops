@@ -281,14 +281,26 @@ Secret `ai-grid-osac-federation` for the hub federation hand-off, and
 redirect URIs are derived live from the grid like the
 `keycloak-redirect-uris` CronJob.
 
-Broker TLS is certificate-verified: the grid Keycloak's serving chain is
-stored in Secret `grid-keycloak-ca` (labelled
-`osac.openshift.io/ca-bundle=additional`) in trust-manager's trust namespace,
-which the installer's `ca-bundle` Bundle merges into the Keycloak truststore;
-the deployment restarts once. Writing the ConfigMap directly would be
-reverted by trust-manager. The script also adds this realm's broker
-endpoints to the tenant realms' `saas-broker` allow-list, without which
-brokered login fails with `invalid_redirect_uri`.
+Broker TLS is certificate-verified: the grid Keycloak's serving chain must
+reach the target Keycloak's `KC_TRUSTSTORE_PATHS`. Two extension points carry
+it, and the script picks whichever the target offers:
+
+- With trust-manager (the OSAC installer's clusters), the chain is stored in
+  Secret `grid-keycloak-ca` (labelled `osac.openshift.io/ca-bundle=additional`)
+  in trust-manager's trust namespace, which the installer's `ca-bundle` Bundle
+  merges into the Keycloak truststore. Writing the ConfigMap directly would be
+  reverted by trust-manager.
+- Without trust-manager, the Keycloak deployment mounts Secret
+  `keycloak-ingress-ca` at `/opt/keycloak/ingress-ca` and points
+  `KC_TRUSTSTORE_PATHS` there (the apps/keycloak app declares both). The mount
+  is optional, so installs that never provision the federation surface start
+  with the JDK and service-account CAs alone; the script finds the optional
+  Secret volume behind the truststore path and keeps its `ca.crt` equal to the
+  grid serving chain.
+
+Either way the deployment restarts once after the chain changes. The script
+also adds this realm's broker endpoints to the tenant realms' `saas-broker`
+allow-list, without which brokered login fails with `invalid_redirect_uri`.
 
 ```bash
 export GRID_KUBECONFIG=/path/to/grid-hub.kubeconfig
@@ -305,7 +317,8 @@ export OSAC_KUBECONFIG=/path/to/osac-cluster.kubeconfig
 claim contract (`aud` contains `maas-api`, `azp`, `token_use`, `org_id`,
 `groups`). To run against the grid's own stand-in Keycloak instead of the
 OSAC cluster, point `OSAC_KUBECONFIG` at the grid hub and set
-`OSAC_KEYCLOAK_NS=maas-db`.
+`OSAC_KEYCLOAK_NS=maas-db` and `OSAC_KEYCLOAK_DEPLOY=keycloak`
+(`OSAC_KEYCLOAK_ROUTE` already defaults to the stand-in's route name).
 
 ### Hand hub OAuth secret to the BFF
 

@@ -5,8 +5,9 @@
 # imported once this script creates Secret ai-grid-hub-federation), so the OSAC UI proxy can
 # exchange an OSAC session for a hub token. Also: a provider-admin test user in the realm group
 # ai-grid-provider-admins, the ClusterRoleBinding that makes that group's members provider admins,
-# and (when OSAC_PROXY_REDIRECTS is set) the OAuthClient the AI Grid provider-console BFF uses
-# for hub OpenShift OAuth (GET /oauth/callback).
+# and (when OSAC_PROXY_REDIRECTS is set) the secret of the OAuthClient the AI Grid
+# provider-console BFF uses for hub OpenShift OAuth (GET /oauth/callback); its redirectURIs
+# stay owned by apps/osac-federation, which this script only checks them against.
 # Safe to rerun. See docs/osac-single-login/README.md.
 #
 # Production mode (OSAC-8563): OSAC_ISSUER names the real OSAC realm on the OSAC management
@@ -180,22 +181,29 @@ jq -n --arg g "$group" '{apiVersion:"rbac.authorization.k8s.io/v1", kind:"Cluste
   | hoc apply -f - >/dev/null
 # The AI Grid BFF's OAuthClient (hubauth exchanges codes for hub tokens, PKCE S256).
 # OSAC_PROXY_REDIRECTS is a space-separated list of exact callback URIs
-# (https://<provider-console-route>/oauth/callback); without it the client is not created.
+# (https://<provider-console-route>/oauth/callback); without it the client's secret is
+# not seeded. apps/osac-federation owns the client and its redirectURIs
+# (manifests/20-hub-oauthclient-ai-grid-proxy.yaml): this script checks that the live
+# client carries exactly those URIs and patches only the secret, so the two never fight
+# over the field and a route change goes through git, not a patch.
 if [[ -n ${OSAC_PROXY_REDIRECTS:-} ]]; then
   ps=$(hoc get secret ai-grid-proxy-oauth -n $ns -o jsonpath='{.data.clientSecret}' 2>/dev/null | base64 -d || true)
   ps=${ps:-$(openssl rand -hex 32)}
+  hoc get oauthclient ai-grid-proxy >/dev/null 2>&1 \
+    || die "OAuthClient ai-grid-proxy missing: apps/osac-federation (Argo) owns it; let it sync first"
+  live_redirects=$(hoc get oauthclient ai-grid-proxy -o json | jq -c '(.redirectURIs // []) | sort')
+  want_redirects=$(printf '%s\n' $OSAC_PROXY_REDIRECTS | jq -R . | jq -sc 'sort')
+  [[ $live_redirects == "$want_redirects" ]] \
+    || die "OAuthClient ai-grid-proxy redirectURIs are $live_redirects, expected $want_redirects: apps/osac-federation/manifests/20-hub-oauthclient-ai-grid-proxy.yaml owns them; update it in git and let Argo resync (this script never writes the field)"
   # Patch, never apply: an apply that includes the secret records it in the OAuthClient's
   # last-applied annotation, and Argo CD's next sync of apps/osac-federation (whose manifest
   # has no secret) strips the field, emptying it again. A merge patch leaves the annotation
   # alone, so the untracked secret survives syncs.
-  hoc get oauthclient ai-grid-proxy >/dev/null 2>&1 \
-    || die "OAuthClient ai-grid-proxy missing: apps/osac-federation (Argo) owns it; let it sync first"
-  PS=$ps jq -n --argjson r "$(printf '%s\n' $OSAC_PROXY_REDIRECTS | jq -R . | jq -s .)" \
-    '{grantMethod:"auto", redirectURIs:$r, secret:env.PS}' \
+  PS=$ps jq -n '{secret:env.PS}' \
     | hoc patch oauthclient ai-grid-proxy --type=merge --patch-file /dev/stdin >/dev/null
   PS=$ps jq -n --arg ns "$ns" '{apiVersion:"v1", kind:"Secret", metadata:{name:"ai-grid-proxy-oauth", namespace:$ns},
     type:"Opaque", stringData:{clientID:"ai-grid-proxy", clientSecret:env.PS}}' | hoc apply -f - >/dev/null
-  unset ps PS
+  unset ps PS live_redirects want_redirects
 fi
 # Record what verify and bff-hub-oauth-config.sh need. The ConfigMap normally
 # comes from the ai-grid-policies app, but a fresh or half-built hub may not have it yet.

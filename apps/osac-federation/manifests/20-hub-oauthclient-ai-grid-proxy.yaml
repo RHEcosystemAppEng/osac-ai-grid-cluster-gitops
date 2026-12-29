@@ -6,6 +6,11 @@
 # a live value; seed it with a merge patch (hub-federation.sh does):
 #   oc patch oauthclient ai-grid-proxy --type=merge \
 #     -p '{"secret":"<same value as ai-grid-hub-oauth/clientSecret>"}'
+# redirectURIs below are this manifest's alone: hub-federation.sh never writes
+# them. With OSAC_PROXY_REDIRECTS set it only checks that the live client
+# carries exactly these URIs (failing with this file's path otherwise) before
+# patching the secret, so a console route change edits this manifest in git
+# and lets Argo resync, never a patch that the next sync would revert.
 ---
 apiVersion: oauth.openshift.io/v1
 kind: OAuthClient

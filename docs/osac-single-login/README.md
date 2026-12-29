@@ -246,9 +246,13 @@ groups (not keycloak claims) — grant via the `ai-grid-users` Group and the
    exists). Prefer the examples `osac-realm.json` path when the same Keycloak
    must also serve MaaS clients.
 2. Deploy the provider console (needs `ClusterRole/ai-grid-provider-admin`).
-3. Sync `apps/osac-federation` (Argo): it owns OAuthClient `ai-grid-proxy`;
-   `hub-federation.sh` seeds only its secret, with a merge patch.
-4. Federate with the BFF callback host:
+3. Sync `apps/osac-federation` (Argo): it owns OAuthClient `ai-grid-proxy`
+   and its `redirectURIs` (manifests/20-hub-oauthclient-ai-grid-proxy.yaml);
+   `hub-federation.sh` seeds only its secret, with a merge patch, and checks
+   (never writes) its `redirectURIs` against `OSAC_PROXY_REDIRECTS`. A console
+   route change therefore edits the manifest in git and lets Argo resync.
+4. Federate with the BFF callback host (the URIs the console route answers
+   must already be the manifest's):
 
 ```bash
 export HUB_KUBECONFIG=/path/to/hub.kubeconfig

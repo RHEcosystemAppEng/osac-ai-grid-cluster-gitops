@@ -95,7 +95,7 @@ if [[ -z ${OSAC_ISSUER:-} ]]; then
   unset vtok au
 fi
 if hoc get oauthclient ai-grid-proxy >/dev/null 2>&1; then
-  uat "proxy OAuthClient has redirects" "OAuthClient ai-grid-proxy has no redirectURIs: OSAC_PROXY_REDIRECTS was empty when hub-federation.sh ran" \
+  uat "proxy OAuthClient has redirects" "OAuthClient ai-grid-proxy has no redirectURIs: apps/osac-federation owns them; check the app's sync and manifests/20-hub-oauthclient-ai-grid-proxy.yaml" \
     bash -c "hoc get oauthclient ai-grid-proxy -o json | jq -e '.redirectURIs | length > 0' >/dev/null"
   uat "proxy OAuthClient secret kept" "Secret ai-grid-proxy-oauth missing in $ns (hub-federation.sh)" \
     bash -c "hoc get secret ai-grid-proxy-oauth -n $ns -o json | jq -e '.data.clientSecret' >/dev/null"
@@ -113,7 +113,7 @@ if hoc get oauthclient ai-grid-proxy >/dev/null 2>&1; then
   fi
   # BFF hub OAuth callback must be registered on the OAuthClient
   # (https://<provider-console-route>/oauth/callback).
-  uat "OAuthClient has BFF /oauth/callback" "no redirectURI of ai-grid-proxy contains /oauth/callback: rerun OSAC_PROXY_REDIRECTS=https://<console-host>/oauth/callback ./hub-federation.sh" \
+  uat "OAuthClient has BFF /oauth/callback" "no redirectURI of ai-grid-proxy contains /oauth/callback: update apps/osac-federation/manifests/20-hub-oauthclient-ai-grid-proxy.yaml in git and let Argo resync" \
     bash -c "hoc get oauthclient ai-grid-proxy -o json | jq -e 'any(.redirectURIs[]; contains(\"/oauth/callback\"))' >/dev/null"
 fi
 summary

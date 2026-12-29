@@ -3,3 +3,4 @@ kind: Kustomization
 resources:
   - search-collector.yaml
   - search-api-route.yaml
+  - search-api-router-network-policy.yaml

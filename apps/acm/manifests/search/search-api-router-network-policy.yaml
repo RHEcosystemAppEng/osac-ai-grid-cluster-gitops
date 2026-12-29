@@ -1,0 +1,30 @@
+# Companion to search-api-route.yaml: the search-v2-operator's
+# search-api-network-policy allows port 4010 ingress only from
+# open-cluster-management, console-mce, and openshift-monitoring pods, so the
+# openshift-ingress router cannot reach the re-encrypt route's backends and
+# every probe answers 503. The operator reverts direct patches to its policy,
+# so this separate policy adds the router ingress rule GitOps-side.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: search-api-router-network-policy
+  namespace: open-cluster-management
+spec:
+  podSelector:
+    matchLabels:
+      app: search
+      component: search-v2-operator
+      name: search-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/ingress: ""
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress
+      ports:
+        - protocol: TCP
+          port: 4010

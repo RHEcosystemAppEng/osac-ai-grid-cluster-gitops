@@ -1,8 +1,9 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  # Uses server-side apply so this app owns only the controller sizing, GitOps
-  # admin group membership, and openshift-gitops cluster-set binding.
+  # Uses server-side apply so this app owns only the controller and server
+  # sizing, GitOps admin group membership, and openshift-gitops cluster-set
+  # binding.
   name: gitops-config
   namespace: openshift-gitops
 spec:

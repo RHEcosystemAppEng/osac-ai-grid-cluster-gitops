@@ -13,6 +13,17 @@ spec:
         memory: 2Gi
       limits:
         memory: 8Gi
+  # The operator's default 256Mi limit OOM-kills argocd-server on ai-dev07
+  # (three restarts; 253Mi in use against 256Mi while idle). CPU stays at the
+  # operator's defaults; only memory is raised.
+  server:
+    resources:
+      requests:
+        cpu: 125m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
   # Appended to the operator's default policy, which already grants Argo admin
   # to the OCM-managed `cluster-admins` Group; this adds the Git-managed
   # `ai-grid-admins` Group without touching `policy.default`.

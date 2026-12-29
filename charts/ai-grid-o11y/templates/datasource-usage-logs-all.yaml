@@ -1,8 +1,16 @@
-apiVersion: perses.dev/v1alpha1
+apiVersion: perses.dev/v1alpha2
 kind: PersesDatasource
 metadata:
   name: usage-logs-all
   namespace: redhat-ods-monitoring
+  labels:
+    # maas-controller also runs on a combined hub and adopts a usage-log
+    # datasource owned by no other controller, rewriting it to MaaS's own
+    # backend and fighting Argo's selfHeal. Marking the object owned makes
+    # the controller skip it, the same contract apps/ai-grid-usage-logs'
+    # ai-grid-maas-obs-identity relies on for the spoke portal copies.
+    app.kubernetes.io/managed-by: ai-grid-o11y
+    maas.lab/unowned: "true"
   annotations:
     # After the LokiStack (wave 2), whose gateway CA bundle it needs.
     argocd.argoproj.io/sync-wave: "3"

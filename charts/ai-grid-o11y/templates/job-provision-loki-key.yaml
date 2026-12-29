@@ -9,7 +9,13 @@ metadata:
     # Wave 1 runs after the bucket claim (wave 0) is Bound.
     argocd.argoproj.io/hook: Sync
     argocd.argoproj.io/sync-wave: "1"
-    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+    # BeforeHookCreation as well: Argo CD names this hook once per sync
+    # operation and its automatic retries reuse the name, so a failed Job
+    # (bucket credentials not ready yet, for instance) would stay and fail
+    # every retry even after the cause is gone, and the wave it stops at
+    # keeps the rest of the sync -- the LokiStack, the Perses datasources --
+    # from ever being applied.
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded,BeforeHookCreation
 spec:
   template:
     spec:

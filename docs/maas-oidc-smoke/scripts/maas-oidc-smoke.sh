@@ -34,12 +34,28 @@ Environment overrides:
   GATEWAY_PROTOCOL      Gateway protocol. Defaults to http.
   KEYCLOAK_NAMESPACE    Namespace containing the Keycloak secret. Defaults to maas-db.
   KEYCLOAK_SECRET_NAME  Secret containing Keycloak runtime values. Defaults to keycloak-secrets.
+  KEYCLOAK_URL          Keycloak base URL. Defaults to the KEYCLOAK_PUBLIC_URL
+                         value in ConfigMap KEYCLOAK_CONFIG_MAP_NAME — the grid
+                         hub's own Keycloak. Set it when the issuer lives on
+                         another cluster (e.g. the OSAC management cluster).
+  KEYCLOAK_REALM        Realm name. Defaults to osac.
   KEYCLOAK_CONFIG_MAP_NAME
                          ConfigMap containing the Keycloak public URL. Defaults
                          to keycloak-public-url.
   GATEWAY_NAMESPACE     Namespace containing the MaaS Gateway. Defaults to openshift-ingress.
   GATEWAY_NAME          MaaS Gateway resource name. Defaults to maas-default-gateway.
-  OIDC_CLIENT_ID        OIDC client ID. Defaults to tenant-demo.
+  OIDC_CLIENT_ID        OIDC client ID. Defaults to maas-osac.
+  OIDC_CLIENT_SECRET_SECRET
+                        "namespace/name" of the Secret holding the OIDC
+                        client's secret, read at key OIDC_CLIENT_SECRET_KEY
+                        (default clientSecret). Without it, the secret is read
+                        from the Keycloak bootstrap Secret's
+                        KEYCLOAK_CLIENT_SECRET key — the value it was minted
+                        with, which goes stale when the client's secret is
+                        rotated. Point at the tenant Secret the MaaS gateway
+                        actually reads (e.g. tenant-demo-oidc-client) whenever
+                        the issuer is not the realm that bootstrap Secret was
+                        minted from.
   INFERENCE_PROMPT      Inference prompt. Defaults to a short deterministic smoke-test prompt.
   INFERENCE_MAX_TOKENS  Maximum tokens for the inference request. Defaults to 32.
   RATE_LIMIT_MAX_PROMPT_TOKENS
@@ -116,15 +132,15 @@ fi
 
 case "$user" in
   alice)
-    broker_hint=grid-tenant-1
+    broker_hint=grid-tenant-1-idp
     password_key=GRID_TENANT_1_TEST_USER_PASSWORD
     ;;
   bob)
-    broker_hint=grid-tenant-2
+    broker_hint=grid-tenant-2-idp
     password_key=GRID_TENANT_2_TEST_USER_PASSWORD
     ;;
   carol)
-    broker_hint=grid-tenant-2
+    broker_hint=grid-tenant-2-idp
     password_key=GRID_TENANT_2_TEST_USER_PASSWORD
     # Carol checks inventory only.
     default_require_inference=0
@@ -159,7 +175,10 @@ keycloak_config_map_name="${KEYCLOAK_CONFIG_MAP_NAME:-keycloak-public-url}"
 gateway_namespace="${GATEWAY_NAMESPACE:-openshift-ingress}"
 gateway_name="${GATEWAY_NAME:-maas-default-gateway}"
 gateway_kube_context="${GATEWAY_KUBE_CONTEXT:-}"
-client_id="${OIDC_CLIENT_ID:-tenant-demo}"
+client_id="${OIDC_CLIENT_ID:-maas-osac}"
+keycloak_realm="${KEYCLOAK_REALM:-osac}"
+oidc_client_secret_secret="${OIDC_CLIENT_SECRET_SECRET:-}"
+oidc_client_secret_key="${OIDC_CLIENT_SECRET_KEY:-clientSecret}"
 gateway_protocol="${GATEWAY_PROTOCOL:-http}"
 gateway_port=80
 case "$gateway_protocol" in
@@ -182,14 +201,30 @@ esac
 [[ "$rate_limit_delay_seconds" =~ ^[0-9]+$ ]] || fail "RATE_LIMIT_DELAY_SECONDS must be a non-negative integer"
 [[ "$rate_limit_probe_attempts" =~ ^[1-9][0-9]*$ ]] || fail "RATE_LIMIT_PROBE_ATTEMPTS must be a positive integer"
 
-keycloak_url=$(
-  kubectl get configmap "$keycloak_config_map_name" -n "$keycloak_namespace" \
-    -o jsonpath='{.data.KEYCLOAK_PUBLIC_URL}'
-)
-client_secret=$(
-  kubectl get secret "$keycloak_secret_name" -n "$keycloak_namespace" \
-    -o jsonpath='{.data.KEYCLOAK_CLIENT_SECRET}' | base64 -d
-)
+if [[ -n "${KEYCLOAK_URL:-}" ]]; then
+  keycloak_url="${KEYCLOAK_URL%/}"
+else
+  keycloak_url=$(
+    kubectl get configmap "$keycloak_config_map_name" -n "$keycloak_namespace" \
+      -o jsonpath='{.data.KEYCLOAK_PUBLIC_URL}'
+  )
+  keycloak_url="${keycloak_url%/}"
+fi
+if [[ -n "$oidc_client_secret_secret" ]]; then
+  # The OIDC client's secret lives with the MaaS tenant, not the Keycloak
+  # bootstrap Secret (whose KEYCLOAK_CLIENT_SECRET keeps the value it was
+  # minted with and goes stale whenever the client's secret is rotated).
+  client_secret=$(
+    kubectl get secret "${oidc_client_secret_secret#*/}" \
+      -n "${oidc_client_secret_secret%%/*}" \
+      -o jsonpath="{.data.$oidc_client_secret_key}" | base64 -d
+  )
+else
+  client_secret=$(
+    kubectl get secret "$keycloak_secret_name" -n "$keycloak_namespace" \
+      -o jsonpath='{.data.KEYCLOAK_CLIENT_SECRET}' | base64 -d
+  )
+fi
 if [[ -z "$redirect_uri" ]]; then
   redirect_uri=$(
     kubectl get secret "$keycloak_secret_name" -n "$keycloak_namespace" \
@@ -285,7 +320,7 @@ body="$tmpdir/body"
 
 print_section "Runtime configuration"
 printf '  user: %s\n' "$user"
-printf '  Keycloak issuer: %s\n' "$keycloak_url/realms/saas"
+printf '  Keycloak issuer: %s\n' "$keycloak_url/realms/$keycloak_realm"
 printf '  Gateway host: %s\n' "$gateway_host"
 printf '  Gateway connect address: %s\n' "$gateway_connect_address"
 printf '  Gateway context: %s\n' "${gateway_kube_context:-current}"
@@ -294,7 +329,7 @@ printf '  OIDC client: %s\n' "$client_id"
 printf '  Redirect URI: %s\n' "$redirect_uri"
 
 redirect_uri_encoded=$(jq -rn --arg value "$redirect_uri" '$value | @uri')
-auth_url="$keycloak_url/realms/saas/protocol/openid-connect/auth?client_id=$client_id&redirect_uri=$redirect_uri_encoded&response_type=code&scope=openid%20profile%20email&kc_idp_hint=$broker_hint"
+auth_url="$keycloak_url/realms/$keycloak_realm/protocol/openid-connect/auth?client_id=$client_id&redirect_uri=$redirect_uri_encoded&response_type=code&scope=openid%20profile%20email&kc_idp_hint=$broker_hint"
 
 request_url="$auth_url"
 while :; do
@@ -349,7 +384,7 @@ token_status=$(
     --data-urlencode "code=$code" \
     --data-urlencode "redirect_uri=$redirect_uri" \
     -o "$token_response" -w '%{http_code}' \
-    "$keycloak_url/realms/saas/protocol/openid-connect/token"
+    "$keycloak_url/realms/$keycloak_realm/protocol/openid-connect/token"
 )
 
 print_section "OIDC token exchange"

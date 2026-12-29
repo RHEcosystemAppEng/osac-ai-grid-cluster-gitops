@@ -5,12 +5,33 @@ model-facing MaaS resources. Supporting namespaces, NetworkPolicies, and the
 Grid `ExternalProvider` are owned by the RHOAI apps.
 
 The repo's models are `dec` (the serving backend of the MaaS `dec-preview`
-catalog entry) and the `facebook-opt-125m` sample. Each deploys through its
-own ApplicationSet (`hub/<model>-03-applicationset.yaml`) to inference-only
-spokes: Placement `ai-grid-inference` for membership plus `ai-grid/role=inference`
-from the cluster Secret, so the combined hub runs no model pods. Their MaaS
-objects go to sites that run MaaS (`ai-grid-ingress`); both Placements are
-`apps/ai-grid-spokes`'. An unlabelled hub gets neither.
+catalog entry), the `facebook-opt-125m` sample, and the serving backends of
+the catalog models `opt-125m` and `smollm2-135m-instruct`. Each deploys
+through its own ApplicationSet (`hub/<model>-03-applicationset.yaml`) to
+inference-only spokes: Placement `ai-grid-inference` for membership plus
+`ai-grid/role=inference` from the cluster Secret, so the combined hub runs no
+model pods. The MaaS objects of the repo's own models go to sites that run
+MaaS (`ai-grid-ingress`); both Placements are `apps/ai-grid-spokes`'. An
+unlabelled hub gets neither.
+
+### Catalog models served here
+
+`opt-125m` and `smollm2-135m-instruct` were created through the provider
+console for another grid: the tenant catalog owns their MaaS entries
+(`catalog/models/<id>/catalog`) and their subscriptions, but its only
+`catalog/clusters/` folder targets a cluster this grid does not have, so
+nothing served them here. This repo deploys only their serving backends:
+the catalog's ingress Application already delivers their ExternalModels and
+MaaSModelRefs, so they have no files under `maas/`.
+
+While this repo serves them, adding one of this grid's spokes to the
+model's target clusters in the console would write a
+`catalog/clusters/<cluster>/` folder whose LLMInferenceService this repo's
+Application already owns, halting that cluster's catalog sync
+(`FailOnSharedResource`). To hand serving back to the catalog, follow
+"Moving a sample model into the catalog" below; for these two models skip
+the `maas/externalmodels/` part of step 1, since the catalog already owns
+their MaaS objects.
 
 ## Chat completions
 

@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  # The cloud provider's admin console on the hub, from its own Helm chart:
+  # The cloud provider's admin console on the hub, from its Helm chart:
   # one pod with kube-auth-proxy (OpenShift sign-in), the console and its
   # backend. It saves models and subscriptions as commits to the catalog
   # repository that apps/acm-models delivers. Before the first sync, run
@@ -11,24 +11,34 @@ metadata:
 spec:
   project: default
   sources:
-    - repoURL: https://github.com/ai-grid-cloud/ai-grid-provider-console.git
+    # The chart lives in the osac repo (osac-ui/plugins/ai-grid, merged via
+    # osac#2999): a drop-in superset of the superseded ai-grid-cloud chart for
+    # these standalone values, with plugin mode as its extra. Standalone stays
+    # the default (console.plugin.enabled: false), and console.hubOAuth stays
+    # unset: upstream gates it to plugin mode, and this console signs in through
+    # kube-auth-proxy, which reuses the hub session (OSAC-9642).
+    - repoURL: https://github.com/osac-project/osac.git
       # A commit, not a branch: the chart holds ClusterRoleBindings and a
       # ValidatingAdmissionPolicy that Argo CD applies with cluster-admin
       # rights, so what runs here changes only by a reviewed commit. Bump it
-      # with the images.
-      targetRevision: 353be4d57210f4f8f278972dd7ec7c3b070910ea
-      path: charts/ai-grid-provider-console
+      # with the console image.
+      targetRevision: 94ce76672984a0149e0ed0ceaf202c7b89f82602
+      path: osac-ui/plugins/ai-grid/charts/ai-grid-provider-console
       helm:
         releaseName: ai-grid-provider-console
         valuesObject:
-          # By digest: tags can be overwritten. Console and chart are main
-          # 353be4d (console #201); the backend is main eb1acde
-          # (backend #91), the commit the console is generated from (its
-          # .backend-api-version). Move them together.
+          # By digest: tags can be overwritten. The console image is built from
+          # the pinned osac commit above (FRONTEND_BUILD=standalone) and pushed
+          # to this hub's own image registry; pin its digest right after the
+          # push, before merging. The backend is ai-grid-provider-backend
+          # eb1acde (backend #91), the commit the console is generated from
+          # (its .backend-api-version, unchanged by the osac port). Move the
+          # console and backend together.
           images:
             console:
-              tag: sha-353be4d57210f4f8f278972dd7ec7c3b070910ea
-              digest: sha256:c557677a65eabb5da72cbb85ee329b69d40e0251029e5c3ccbfd62a159cd3497
+              repository: image-registry.openshift-image-registry.svc:5000/ai-grid-provider-console/ai-grid-provider-console
+              tag: osac-94ce766
+              digest: ""
             backend:
               tag: sha-eb1acde5a4825a524b86ee774d2d3db6f444b17c
               digest: sha256:70a937d52c9e08d738653cd43d6d887630ceac03e892090ba8dfee04cdf84226

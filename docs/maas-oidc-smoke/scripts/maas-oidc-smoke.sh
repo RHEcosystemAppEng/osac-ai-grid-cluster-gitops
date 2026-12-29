@@ -34,10 +34,13 @@ Environment overrides:
   GATEWAY_PROTOCOL      Gateway protocol. Defaults to http.
   KEYCLOAK_NAMESPACE    Namespace containing the Keycloak secret. Defaults to maas-db.
   KEYCLOAK_SECRET_NAME  Secret containing Keycloak runtime values. Defaults to keycloak-secrets.
-  KEYCLOAK_URL          Keycloak base URL. Defaults to the KEYCLOAK_PUBLIC_URL
-                         value in ConfigMap KEYCLOAK_CONFIG_MAP_NAME — the grid
-                         hub's own Keycloak. Set it when the issuer lives on
-                         another cluster (e.g. the OSAC management cluster).
+  KEYCLOAK_URL          Keycloak base URL. Defaults to the issuer MaaS uses
+                         (issuerUrl in ConfigMap maas-osac-oidc-config), so the
+                         client secret reaches the realm that minted it; falls
+                         back to the KEYCLOAK_PUBLIC_URL value in ConfigMap
+                         KEYCLOAK_CONFIG_MAP_NAME — the grid hub's own Keycloak
+                         — when that ConfigMap is absent. Set it explicitly for
+                         any other issuer.
   KEYCLOAK_REALM        Realm name. Defaults to osac.
   KEYCLOAK_CONFIG_MAP_NAME
                          ConfigMap containing the Keycloak public URL. Defaults
@@ -204,11 +207,21 @@ esac
 if [[ -n "${KEYCLOAK_URL:-}" ]]; then
   keycloak_url="${KEYCLOAK_URL%/}"
 else
+  # The issuer the AITenant actually uses, not the grid hub's own Keycloak:
+  # its maas-osac client carries a different secret, so token exchange there
+  # fails with 401 unauthorized_client even though every MaaS Secret matches.
   keycloak_url=$(
-    kubectl get configmap "$keycloak_config_map_name" -n "$keycloak_namespace" \
-      -o jsonpath='{.data.KEYCLOAK_PUBLIC_URL}'
+    kubectl get configmap maas-osac-oidc-config -n "$keycloak_namespace" \
+      -o jsonpath='{.data.issuerUrl}' 2>/dev/null || true
   )
-  keycloak_url="${keycloak_url%/}"
+  keycloak_url="${keycloak_url%/realms/*}"
+  if [[ -z "$keycloak_url" ]]; then
+    keycloak_url=$(
+      kubectl get configmap "$keycloak_config_map_name" -n "$keycloak_namespace" \
+        -o jsonpath='{.data.KEYCLOAK_PUBLIC_URL}'
+    )
+    keycloak_url="${keycloak_url%/}"
+  fi
 fi
 if [[ -n "$oidc_client_secret_secret" ]]; then
   # The OIDC client's secret lives with the MaaS tenant, not the Keycloak

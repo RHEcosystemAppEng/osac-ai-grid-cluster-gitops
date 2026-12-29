@@ -19,6 +19,9 @@ users:
   # alice (mokey) from grid-tenant-1-idp, brokered through the osac realm
   - a46ed19a-0d5b-4a2b-84ab-27609c018350
   - alice
+  # alice's sub in the real osac realm (dev05), the OpenShift user her first
+  # post-cutover portal login created via mappingMethod: claim
+  - 0f2e7b86-6437-4110-bb2a-b6e8438237cc
 ---
 # Both lab models for every portal tenant user: `dec` (external-model-dec) and
 # `facebook-opt-125m`. Also grants the MaaSAuthPolicy MaaSSubscription creation

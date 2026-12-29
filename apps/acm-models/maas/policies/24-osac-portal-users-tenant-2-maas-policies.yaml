@@ -3,7 +3,7 @@
 # `osac-tenant-2` (kc_idp_hint=grid-tenant-2-idp). Deliberately a DISTINCT
 # catalog from tenant-1 (22-): this group sees facebook-opt-125m only, so the
 # portal demonstrates per-tenant entitlement separation — alice (tenant-1)
-# sees dec + dec-preview + facebook-opt-125m, bob (tenant-2) sees this one.
+# sees dec-preview + facebook-opt-125m, bob (tenant-2) sees this one.
 #
 # The Group starts empty by design: the user name is the OpenShift user the
 # `osac-tenant-2` identity provider creates via mappingMethod: claim, which is

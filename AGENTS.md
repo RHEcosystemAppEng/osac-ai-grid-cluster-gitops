@@ -43,14 +43,22 @@ compliance, or generation state.
 ```sh
 helm lint cluster-config/chart -f cluster-config/values.yaml -f cluster-config/cluster-admins.yaml
 helm template cluster-config/chart -f cluster-config/values.yaml -f cluster-config/cluster-admins.yaml
-bash -n bootstrap.sh docs/acm/cluster-onboarding/import-managed-cluster.sh scripts/set-tenant-repo.sh
+bash -n bootstrap.sh docs/acm/cluster-onboarding/import-managed-cluster.sh scripts/set-tenant-repo.sh scripts/check-maas-modelrefs.sh
 scripts/check-gitops-health-checks.sh
 scripts/set-tenant-repo.sh --check
+scripts/check-maas-modelrefs.sh
 ```
 
 Use `helm template` to inspect rendered resources. These checks do not touch a cluster. Do not run `./bootstrap.sh`,
 cluster import, credential-seeding, or other cluster-mutating scripts while contributing. Leave the live MaaS OIDC smoke
 test to an authorized operator.
+
+`scripts/check-maas-modelrefs.sh` gates tenant `modelRefs` against the shared catalog: every `modelRefs` entry in
+`apps/acm-models/maas/policies/` must name a `MaaSModelRef` this repository deploys or one in the catalog branch the
+tree pins (the URL and revision are read back from the Argo sources, so a `set-tenant-repo.sh catalog` retarget is
+honored). Wire it into CI as a pre-merge gate on every PR: a subscription naming a model the console deleted fails at
+review time, before Argo syncs it and the tenant goes Degraded. Unlike the other checks it needs network access to
+fetch the catalog; pass `--catalog <checkout>` to validate against a local checkout of the branch instead.
 
 ## Coding Style & Naming Conventions
 

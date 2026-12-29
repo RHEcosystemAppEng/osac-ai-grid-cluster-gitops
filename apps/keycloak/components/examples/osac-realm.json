@@ -90,7 +90,8 @@
             "access.token.claim": "true",
             "claim.name": "token_use",
             "jsonType.label": "String",
-            "claim.value": "access"
+            "claim.value": "access",
+            "userinfo.token.claim": "false"
           }
         },
         {
@@ -115,7 +116,8 @@
             "included.client.audience": "maas-api",
             "id.token.claim": "false",
             "access.token.claim": "true",
-            "introspection.token.claim": "true"
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "false"
           }
         },
         {
@@ -128,7 +130,8 @@
             "access.token.claim": "true",
             "claim.name": "org_id",
             "jsonType.label": "String",
-            "claim.value": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa"
+            "claim.value": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa",
+            "userinfo.token.claim": "true"
           }
         }
       ]
@@ -239,6 +242,39 @@
         "EXCHANGE_EXTERNAL_TOKEN",
         "JWT_AUTHORIZATION_GRANT"
       ]
+    },
+    {
+      "alias": "grid-tenant-2-idp",
+      "displayName": "Grid Tenant 2",
+      "providerId": "oidc",
+      "enabled": true,
+      "trustEmail": true,
+      "hideOnLogin": true,
+      "firstBrokerLoginFlowAlias": "first broker login",
+      "config": {
+        "validateSignature": "true",
+        "userInfoUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-2-idp/protocol/openid-connect/userinfo",
+        "clientId": "saas-broker",
+        "tokenUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-2-idp/protocol/openid-connect/token",
+        "jwksUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-2-idp/protocol/openid-connect/certs",
+        "issuer": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-2-idp",
+        "pkceMethod": "S256",
+        "useJwksUrl": "true",
+        "pkceEnabled": "true",
+        "clientAuthMethod": "client_secret_post",
+        "authorizationUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-2-idp/protocol/openid-connect/auth",
+        "logoutUrl": "${KEYCLOAK_PUBLIC_URL}/realms/grid-tenant-2-idp/protocol/openid-connect/logout",
+        "syncMode": "FORCE",
+        "clientSecret": "${GRID_TENANT_2_BROKER_CLIENT_SECRET}",
+        "defaultScope": "openid email profile"
+      },
+      "types": [
+        "USER_AUTHENTICATION",
+        "CLIENT_ASSERTION",
+        "TRUST_MATERIAL",
+        "EXCHANGE_EXTERNAL_TOKEN",
+        "JWT_AUTHORIZATION_GRANT"
+      ]
     }
   ],
   "identityProviderMappers": [
@@ -255,6 +291,26 @@
     {
       "name": "AI Grid preferred username",
       "identityProviderAlias": "grid-tenant-1-idp",
+      "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+      "config": {
+        "syncMode": "FORCE",
+        "claim": "preferred_username",
+        "user.attribute": "maas_preferred_username"
+      }
+    },
+    {
+      "name": "AI Grid local username",
+      "identityProviderAlias": "grid-tenant-2-idp",
+      "identityProviderMapper": "oidc-username-idp-mapper",
+      "config": {
+        "template": "${UUID}",
+        "syncMode": "IMPORT",
+        "target": "LOCAL"
+      }
+    },
+    {
+      "name": "AI Grid preferred username",
+      "identityProviderAlias": "grid-tenant-2-idp",
       "identityProviderMapper": "oidc-user-attribute-idp-mapper",
       "config": {
         "syncMode": "FORCE",

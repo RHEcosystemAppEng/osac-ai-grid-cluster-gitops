@@ -134,6 +134,12 @@ spec:
               value: "true"
             - name: KC_HEALTH_ENABLED
               value: "true"
+            # Directory scan, not a single file: with the Secret not yet
+            # populated the mount is an empty directory and the JDK and
+            # service-account CAs still apply; a configured but missing file
+            # would abort startup.
+            - name: KC_TRUSTSTORE_PATHS
+              value: /opt/keycloak/ingress-ca
           readinessProbe:
             httpGet:
               path: /health/ready
@@ -152,6 +158,9 @@ spec:
             - name: database-ca
               mountPath: /opt/keycloak/database-ca
               readOnly: true
+            - name: ingress-ca
+              mountPath: /opt/keycloak/ingress-ca
+              readOnly: true
             - name: saas-signing-key
               mountPath: /opt/keycloak/data/saas
               readOnly: true
@@ -162,6 +171,14 @@ spec:
         - name: database-ca
           secret:
             secretName: maas-db-ca
+        # Holds the serving chain Keycloak must trust for outbound broker
+        # TLS. Populated by scripts/osac-single-login/provision-osac-realm.sh;
+        # optional so installs without the AI Grid federation surface start
+        # with the JDK and service-account CAs alone.
+        - name: ingress-ca
+          secret:
+            secretName: keycloak-ingress-ca
+            optional: true
         - name: saas-signing-key
           secret:
             secretName: keycloak-saas-signing

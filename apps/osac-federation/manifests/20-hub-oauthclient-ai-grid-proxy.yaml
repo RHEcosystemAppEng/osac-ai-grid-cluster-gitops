@@ -1,11 +1,16 @@
 # OAuthClient for the provider-console BFF's hub-OAuth silent login (PKCE).
 # DELIBERATELY WITHOUT the `secret` value: secrets are never committed. The
 # BFF's copy lives in Secret ai-grid-hub-oauth (console namespace), minted by
-# scripts/osac-single-login/bff-hub-oauth-secret.sh. Argo does not manage
-# untracked fields, so an existing live value is left alone; on a fresh cluster
-# set it with:
+# scripts/osac-single-login/bff-hub-oauth-secret.sh. The osac-federation
+# Application ignores the field (see application.yaml), so syncs never strip
+# a live value; seed it with a merge patch (hub-federation.sh does):
 #   oc patch oauthclient ai-grid-proxy --type=merge \
 #     -p '{"secret":"<same value as ai-grid-hub-oauth/clientSecret>"}'
+# redirectURIs below are this manifest's alone: hub-federation.sh never writes
+# them. With OSAC_PROXY_REDIRECTS set it only checks that the live client
+# carries exactly these URIs (failing with this file's path otherwise) before
+# patching the secret, so a console route change edits this manifest in git
+# and lets Argo resync, never a patch that the next sync would revert.
 ---
 apiVersion: oauth.openshift.io/v1
 kind: OAuthClient

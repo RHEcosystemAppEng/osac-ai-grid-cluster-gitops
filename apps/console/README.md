@@ -1,10 +1,14 @@
 # Provider console
 
-The cloud provider's admin console,
-[ai-grid-cloud/ai-grid-provider-console](https://github.com/ai-grid-cloud/ai-grid-provider-console),
-on the hub, installed from its Helm chart: one pod with kube-auth-proxy
-(OpenShift sign-in), the console, and its backend
+The cloud provider's admin console on the hub, installed from its Helm chart:
+one pod with kube-auth-proxy (OpenShift sign-in), the console, and its backend
 ([ai-grid-cloud/ai-grid-provider-backend](https://github.com/ai-grid-cloud/ai-grid-provider-backend)).
+The chart and the console image come from the
+[osac repo's AI Grid plugin](https://github.com/osac-project/osac/tree/main/osac-ui/plugins/ai-grid)
+(`osac-ui/plugins/ai-grid/charts/ai-grid-provider-console`), pinned by commit
+in `application.yaml`; the console image is built from that commit
+(`FRONTEND_BUILD=standalone`) and pushed to the hub's own image registry, while
+the plugin build of the same source serves the OSAC UI on other clusters.
 
 - **Clusters:** lists the ManagedClusters, each Provisioning or Provisioned
   from Policy `ai-grid-ready` (`apps/ai-grid-policies`), which

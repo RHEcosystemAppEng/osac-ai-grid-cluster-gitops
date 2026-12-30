@@ -1,0 +1,18 @@
+# Instance-level overlay for the `osac` umbrella Helm release: registers the
+# AI Grid provider-console plugin with the OSAC UI and points the UI proxy's
+# Fulfillment CA bundle at the plugin CA. Without it, the next upgrade of the
+# release strips the live plugin registration (ConfigMap osac-ui-plugins and
+# the osac-ui-plugin-ca mount). Hostnames are this lab's install; adjust them
+# for another environment.
+# Apply: docs/osac-dev05/README.md
+ui:
+  api:
+    fulfillment:
+      certs:
+        caBundle:
+          configMap: osac-ui-plugin-ca
+  plugins:
+    - id: ai-grid-provider-console
+      url: https://osac-ui-osac.apps.ai-dev05.kni.syseng.devcluster.openshift.com/plugins/ai-grid-provider-console/
+      backend:
+        url: https://ai-grid-provider-console.osac.svc.cluster.local:8443

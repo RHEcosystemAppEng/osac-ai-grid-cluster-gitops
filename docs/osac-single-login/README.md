@@ -150,6 +150,22 @@ and `SPOKE_TLS_SERVER_NAME` when the kubeconfig API endpoints need overrides.
 If `keycloak-secrets` is absent in the selected namespace, the helper prompts
 for the Keycloak admin username and password; the password prompt does not echo.
 
+With `OSAC_ISSUER` set, the same script runs against the OSAC management
+cluster's realm instead of the grid's stand-in: the client secret comes from
+the federation Secret `provision-osac-realm.sh` wrote (`ai-grid-osac-federation`,
+key `hub-oauth-client-secret`), the CA from that cluster's Keycloak serving
+chain (`keycloak-tls-cert`, or `OSAC_CA_FILE`), and the Keycloak side is not
+touched — the spoke callbacks are already registered on the
+`openshift-oauth-osac` client by `provision-osac-realm.sh`:
+
+```sh
+OSAC_KUBECONFIG=/path/to/osac-cluster.kubeconfig \
+OSAC_ISSUER=https://keycloak.example.com/realms/osac \
+SPOKE_KUBECONFIG=/path/to/spoke.kubeconfig \
+OSAC_TENANT_IDPS='osac=grid-tenant-1-idp' \
+  scripts/osac-single-login/spoke-portal-oauth.sh
+```
+
 In the legacy flow, the BFF forwards the OpenShift identity, so `/v1/models`
 uses OpenShift groups rather than Keycloak claims. The direct OSAC OIDC flow is
 intended to pass OSAC token claims; keep the temporary OCP Group until the live
@@ -262,11 +278,74 @@ Hand off trust into the hub `openshift-config` namespace, then:
 
 ```bash
 export OSAC_ISSUER=https://keycloak.example.com/realms/osac
-# Secret osac-federation (clientSecret) + ConfigMap osac-federation-ca (ca.crt) already on hub
+export OSAC_KUBECONFIG=/path/to/osac-cluster.kubeconfig
+
+# Trust material: the client secret provision-osac-realm.sh stored on the OSAC
+# cluster, and the Keycloak serving CA.
+oc --kubeconfig "$OSAC_KUBECONFIG" -n keycloak get secret ai-grid-osac-federation \
+  -o jsonpath='{.data.hub-oauth-client-secret}' | base64 -d \
+  | oc -n openshift-config create secret generic osac-federation \
+      --from-file=clientSecret=/dev/stdin --dry-run=client -o yaml | oc apply -f -
+oc --kubeconfig "$OSAC_KUBECONFIG" -n keycloak get secret keycloak-tls-cert \
+  -o jsonpath='{.data.ca\.crt}' | base64 -d \
+  | oc -n openshift-config create configmap osac-federation-ca \
+      --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml | oc apply -f -
+```
+
+The `osac-federation-ca` ConfigMap is the hub's single trust anchor for the
+OSAC realm: besides the hub OAuth IdP, the `rhoai` ingress-clusters policy
+templates read it to deliver the CA to Authorino and the MaaS auth proxy, so
+MaaS authentication goes Compliant only after this mint step and the
+`maas-osac` client secret mint in [MaaS on ingress spokes](#maas-on-ingress-spokes).
+The CA is runtime trust material (it rotates with the Keycloak serving
+cert); it is never committed, and re-minting after rotation is this same step.
+
 OSAC_ISSUER=$OSAC_ISSUER \
 OSAC_PROXY_REDIRECTS="https://ai-grid-provider-console-ai-grid.apps.example.com/oauth/callback" \
   ./scripts/osac-single-login/hub-federation.sh
 ```
+
+The spoke flow gained the same production mode: with `OSAC_ISSUER` set, it
+consumes the client secret and CA from the OSAC cluster and never mutates the
+realm (see [Legacy spoke OpenShift OAuth flow](#legacy-spoke-openshift-oauth-flow)).
+
+### Cached trust and RBAC state (restarts needed after cutover)
+
+Two components cache state that the cutover or a later CA rotation
+invalidates. Both were hit and handled during the validation of this change.
+
+**Authorino caches its OIDC provider CA pool at startup.** After re-minting
+`osac-federation-ca` (or any later realm CA rotation), the `home-keycloak-ca`
+ConfigMaps in `kuadrant-system` and `redhat-ai-gateway-infra` already carry the
+new CA, but tokens keep failing validation with x509 / signature errors until
+the controller restarts:
+
+```bash
+oc -n kuadrant-system rollout restart deploy/authorino
+oc -n kuadrant-system rollout status deploy/authorino
+```
+
+Verify recovery with a fresh token: the MaaS smoke's `/v1/models` probe
+returns 200 and no x509 errors appear in `oc -n kuadrant-system logs
+deploy/authorino`.
+
+**The ACM policy propagator caches template-resolution failures.** The
+`grc-policy-propagator` resolves `fromConfigMap` / `fromSecret` hub templates
+through a list/watch cache. If it rendered the rhoai policies before the
+templating Role existed (or before the referenced ConfigMap or Secret was
+minted), it keeps serving the cached failure: raw `{{hub …}}` template strings
+reach local-cluster's propagated policies and the ConfigurationPolicies stay
+NonCompliant even after the RBAC or trust material is correct on the hub.
+Restart it after fixing the underlying RBAC or trust gap:
+
+```bash
+oc -n open-cluster-management rollout restart deploy/grc-policy-propagator
+oc -n open-cluster-management rollout status deploy/grc-policy-propagator
+```
+
+Verify recovery: the three federation ConfigurationPolicies and the parent
+`rhoai-ingress-clusters` policy return to Compliant, and the propagated
+policies on the spokes no longer contain raw `{{hub …}}` markers.
 
 ### Hand hub OAuth secret to the BFF
 
@@ -318,11 +397,31 @@ org-scoped `MaaSSubscription` / `MaaSAuthPolicy`).
 
 The OSAC-owned `maas-osac` client secret is retrieved from the OSAC Keycloak
 admin UI; the current `keycloak-client-secrets` Secret contains automation
-clients and has no `maas-osac` key. For the lab integration, an operator enters
-the secret at a hidden prompt and seals it with the OSAC Keycloak TLS CA from
-`keycloak/keycloak-tls-cert` (`ca.crt`). Git stores only ciphertext in the hub
-Secret `maas-db/maas-osac-client-secret`; the `maas-osac-oidc-config`
-ConfigMap supplies the issuer URL.
+clients and has no `maas-osac` key. An operator enters the secret at a hidden
+prompt and mints it into the hub Secret `maas-db/maas-osac-client-secret`; the
+`maas-osac-oidc-config` ConfigMap supplies the issuer URL. That ConfigMap is
+the single source of truth for the issuer: it lives in the `osac-federation`
+Application, whose kustomization injects its `issuerUrl` into the hub OAuth
+IdP, while the MaaS policy reads it live via `fromConfigMap` (retarget by
+editing that one value). Like the realm CA,
+the client secret is runtime material: it rotates with the realm, so it is
+never committed, and the MaaS chain depends on this mint step.
+
+```bash
+read -r -s -p 'Enter the maas-osac client secret: ' maas_osac_client_secret
+printf '\n'
+oc -n maas-db create secret generic maas-osac-client-secret \
+  --from-literal=clientSecret="$maas_osac_client_secret" \
+  --dry-run=client -o yaml | oc apply -f -
+unset maas_osac_client_secret
+```
+
+With the sealed client secret gone, the Sealed Secrets controller has no
+consumer; remove its Application and the `sealed-secrets` namespace from the
+hub once the SealedSecret is pruned. Removing the namespace also deletes the
+private sealing key, which makes the old ciphertext unrecoverable: see the
+[Rollback](#rollback) section for the recovery procedure and for exporting the
+key first when ciphertext recovery must stay possible.
 
 Before relying on the issuer switch, verify a fresh `maas-osac` access token
 contains `aud: maas-api`, `token_use: access`, `groups`, and a **top-level**
@@ -340,9 +439,12 @@ restored:
   `aud=maas-api`, `token_use=access`, top-level `org_id`, `groups`).
 - A `saas` / `tenant-demo` token gets 401.
 
-See also the [MaaS OIDC smoke](../maas-oidc-smoke/README.md) test, which
-still documents the legacy `saas` / `tenant-demo` path until it is
-retargeted.
+See also the [MaaS OIDC smoke](../maas-oidc-smoke/README.md) test. Point it at
+the `osac` realm with `OIDC_CLIENT_ID=maas-osac` and
+`OIDC_CLIENT_SECRET_SECRET=<namespace>/<secret>` so the client secret is read
+from the Secret the MaaS gateway uses (e.g. `models-as-a-service/tenant-demo-oidc-client`)
+— the Keycloak bootstrap Secret's `KEYCLOAK_CLIENT_SECRET` keeps the value it
+was minted with and goes stale whenever the client's secret is rotated.
 
 ### Rollback
 
@@ -350,6 +452,21 @@ Revert the AITenant policy commit; the policy re-enforces `saas` /
 `tenant-demo` and the gateway follows. Tokens from `saas` / `tenant-demo`
 stop working on the tenant as soon as the `osac` policy merges, until clients
 move to the `osac` realm.
+
+Restoring the previous SealedSecret ciphertext from Git history additionally
+requires the controller's private sealing key
+(`sealed-secrets/sealed-secrets-key`), and removing the `sealed-secrets`
+namespace removes that key. This hub therefore treats the old ciphertext as
+unrecoverable: the intended recovery for the client secret is re-minting it
+from the OSAC Keycloak admin UI as described above, not decrypting the old
+manifest. On a hub where ciphertext recovery must stay possible, export the
+sealing key before deleting the namespace (the backup decrypts every
+SealedSecret this controller ever sealed, so store it like a credential):
+
+```bash
+oc -n sealed-secrets get secret -l sealedsecrets.bitnami.com/sealed-secrets-key=true \
+  -o yaml > sealed-secrets-key-backup.yaml
+```
 
 ## Organizations (leave `saas`; tenants live in `osac`)
 

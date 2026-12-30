@@ -297,8 +297,8 @@ assert "home-keycloak-ca" in ca_raw, "ACM lost the home Keycloak CA distribution
 assert "operator.authorino.kuadrant.io/v1beta1" in ca_raw, "ACM lost the Authorino CR volume contract"
 hub_branch = ca_raw.split("{{hub- else hub}}", 1)[0]
 assert "binaryData:" in hub_branch, "combined-hub Authorino CA branch is empty"
-assert 'fromSecret "maas-db" "maas-osac-client-secret" "ca.crt"' in ca_raw, \
-    "home CA must come from the sealed OSAC Keycloak CA input"
+assert 'fromConfigMap "openshift-config" "osac-federation-ca" "ca.crt"' in ca_raw, \
+    "home CA must come from the live-minted OSAC realm CA ConfigMap"
 assert 'lookup "view.open-cluster-management.io/v1beta1"' not in ca_raw, \
     "home CA must not depend on an external-services ManagedClusterView"
 assert "ca-bundle.crt:" not in hub_branch, \
@@ -319,7 +319,14 @@ assert configmap_get["resourceNames"] == ["maas-osac-oidc-config"], \
 secret_get = next(rule for rule in maas_db_role["rules"]
                   if rule.get("resources") == ["secrets"] and "get" in rule["verbs"])
 assert secret_get["resourceNames"] == ["maas-osac-client-secret"], \
-    "hub templates must read only the sealed OSAC client Secret"
+    "hub templates must read only the OSAC client Secret"
+federation_ca_role = next(role for role in roles
+                          if role["metadata"]["namespace"] == "openshift-config"
+                          and role["metadata"]["name"] == "rhoai-tenant-templating-federation-ca")
+assert any(rule.get("resourceNames") == ["osac-federation-ca"] for rule in federation_ca_role["rules"]), \
+    "the ingress-clusters templates need get on openshift-config/osac-federation-ca"
+assert any(rule.get("verbs") == ["list", "watch"] for rule in federation_ca_role["rules"]), \
+    "the fromConfigMap lookup needs list/watch on openshift-config configmaps"
 configuration = next(template["objectDefinition"] for template in templates
                      if template["objectDefinition"]["metadata"]["name"] == "rhoai-grid-external-provider")
 external_provider = next(object_template["objectDefinition"]

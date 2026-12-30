@@ -276,16 +276,20 @@ surface: the `openshift-oauth-osac`, `maas-osac` and `maas-api` clients, the
 `scripts/osac-single-login/osac-realm-federation.json` declares that surface
 and `provision-osac-realm.sh` applies it to the OSAC Keycloak through the
 Admin API. Rerunning is safe: only the declared objects are created or
-updated, existing clients keep their live secrets, generated ones land in
-Secret `ai-grid-osac-federation` for the hub federation hand-off, and
-redirect URIs are derived live from the grid like the
-`keycloak-redirect-uris` CronJob.
+updated, existing clients keep their live secrets, and Secret
+`ai-grid-osac-federation` is reconciled on every apply to mirror them (a
+created client gets a generated one) for the hub federation hand-off. Redirect
+URIs are derived live from the grid like the `keycloak-redirect-uris` CronJob:
+the hub's `/oauth2callback/osac` plus each spoke's `/oauth2callback/osac` and
+`/oauth2callback/osac-tenant-2`.
 
 Broker TLS is certificate-verified: the grid Keycloak's serving chain is
 stored in Secret `grid-keycloak-ca` (labelled
 `osac.openshift.io/ca-bundle=additional`) in trust-manager's trust namespace,
 which the installer's `ca-bundle` Bundle merges into the Keycloak truststore;
-the deployment restarts once. Writing the ConfigMap directly would be
+the deployment restarts whenever the running pod predates the current bundle
+content (a rerun verifies the live bundle even when the Secret already
+matches). Writing the ConfigMap directly would be
 reverted by trust-manager. The script also adds this realm's broker
 endpoints to the tenant realms' `saas-broker` allow-list, without which
 brokered login fails with `invalid_redirect_uri`.

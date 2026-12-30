@@ -4,8 +4,9 @@
 # API: the openshift-oauth-osac, maas-osac and maas-api clients, the
 # ai-grid-provider-admins group, and the grid-tenant-*-idp brokers with their
 # mappers. Only these objects are touched; an existing client keeps its live
-# secret, a created one gets a generated secret stored in Secret
-# OSAC_FEDERATION_SECRET for the hub federation hand-off. Redirect URIs are
+# secret, a created one gets a generated one, and Secret
+# OSAC_FEDERATION_SECRET is reconciled on every apply to mirror them for the
+# hub federation hand-off. Redirect URIs are
 # derived live from the grid, never stored in git, and all TLS, including the
 # target Keycloak's outbound broker calls, is certificate-verified.
 # Full flow: docs/osac-single-login/README.md.
@@ -192,6 +193,9 @@ broker_secret_2=$(goc get secret keycloak-secrets -n "$grid_ns" -o jsonpath='{.d
 oauth_host=$(goc get route oauth-openshift -n openshift-authentication -o jsonpath='{.spec.host}')
 [[ -n $oauth_host ]] || die "route oauth-openshift missing on the grid hub: not an OpenShift hub?"
 
+# The hub registers one OSAC IdP; each spoke registers two
+# (osac=grid-tenant-1-idp, osac-tenant-2=grid-tenant-2-idp), so both spoke
+# callbacks must be allow-listed on the shared openshift-oauth-osac client.
 oauth_redirects="https://$oauth_host/oauth2callback/osac"
 maas_redirects=$smoke_redirect
 maas_origins=""
@@ -202,6 +206,7 @@ add_line() {
 while IFS=$'\t' read -r role apps_domain; do
   [[ -n $apps_domain ]] || continue
   oauth_redirects=$(add_line "$oauth_redirects" "https://oauth-openshift.apps.$apps_domain/oauth2callback/osac")
+  oauth_redirects=$(add_line "$oauth_redirects" "https://oauth-openshift.apps.$apps_domain/oauth2callback/osac-tenant-2")
   if [[ $role == ingress || $role == combined ]]; then
     maas_redirects=$(add_line "$maas_redirects" "https://maas.apps.$apps_domain/oauth2/callback")
     maas_origins=$(add_line "$maas_origins" "https://maas.apps.$apps_domain")
@@ -213,30 +218,50 @@ log "grid: oauth callbacks: ${oauth_redirects//$'\n'/ }"
 log "grid: maas callbacks: ${maas_redirects//$'\n'/ }"
 
 # ------------------------------------------------- generated client secrets
-# Secrets are only needed when a confidential client is created; an existing
-# client keeps its live secret. Generated values persist in the federation
-# Secret so reruns and the hub federation hand-off reuse them.
-osac_hub_secret=preserved maosac_secret=preserved
-hub_missing=0 maas_missing=0
-[[ -z $(client_id_of openshift-oauth-osac) ]] && hub_missing=1
-[[ -z $(client_id_of maas-osac) ]] && maas_missing=1
-if [[ $hub_missing -eq 1 || $maas_missing -eq 1 ]]; then
+# An existing confidential client keeps its live secret, read back through
+# the admin API; a client that must be created reuses the stored value or
+# gets a generated one. Secret OSAC_FEDERATION_SECRET is reconciled on every
+# apply to mirror whichever the clients use, so the hub federation hand-off
+# never drifts from Keycloak; --verify-only and --render-only never write it.
+live_client_secret() {
+  api "$admin_base/clients/$1/client-secret" | jq -r 'if type == "object" then .value // empty else empty end'
+}
+osac_hub_secret= maosac_secret=
+hub_id=$(client_id_of openshift-oauth-osac)
+maas_id=$(client_id_of maas-osac)
+if [[ -n $hub_id ]]; then
+  osac_hub_secret=$(live_client_secret "$hub_id")
+  [[ -n $osac_hub_secret ]] || die "cannot read the live secret of client openshift-oauth-osac"
+fi
+if [[ -n $maas_id ]]; then
+  maosac_secret=$(live_client_secret "$maas_id")
+  [[ -n $maosac_secret ]] || die "cannot read the live secret of client maas-osac"
+fi
+if [[ -z $hub_id ]]; then
   osac_hub_secret=$(ooc get secret "$fed_secret" -n "$ns" -o jsonpath='{.data.hub-oauth-client-secret}' 2>/dev/null | base64 -d || true)
-  maosac_secret=$(ooc get secret "$fed_secret" -n "$ns" -o jsonpath='{.data.maas-client-secret}' 2>/dev/null | base64 -d || true)
   [[ -n $osac_hub_secret ]] || osac_hub_secret=$(openssl rand -hex 32)
+fi
+if [[ -z $maas_id ]]; then
+  maosac_secret=$(ooc get secret "$fed_secret" -n "$ns" -o jsonpath='{.data.maas-client-secret}' 2>/dev/null | base64 -d || true)
   [[ -n $maosac_secret ]] || maosac_secret=$(openssl rand -hex 32)
+fi
+stored_hub=$(ooc get secret "$fed_secret" -n "$ns" -o jsonpath='{.data.hub-oauth-client-secret}' 2>/dev/null | base64 -d || true)
+stored_maas=$(ooc get secret "$fed_secret" -n "$ns" -o jsonpath='{.data.maas-client-secret}' 2>/dev/null | base64 -d || true)
+if [[ $stored_hub == "$osac_hub_secret" && $stored_maas == "$maosac_secret" ]]; then
+  log "secrets: Secret $fed_secret matches the clients' credentials"
+else
   if [[ $dry_run -eq 1 ]]; then
-    log "dry run: would ensure Secret $fed_secret in $ns with generated client secrets"
+    plan+=("reconcile Secret $fed_secret in $ns with the clients' credentials")
+  elif [[ $verify_only -eq 1 || $render_only -eq 1 ]]; then
+    log "secrets: Secret $fed_secret in $ns is out of sync; a full apply reconciles it"
   else
     S1=$osac_hub_secret S2=$maosac_secret NS=$ns NAME=$fed_secret jq -n \
       '{apiVersion: "v1", kind: "Secret", type: "Opaque",
         metadata: {name: env.NAME, namespace: env.NS},
         stringData: {"hub-oauth-client-secret": env.S1, "maas-client-secret": env.S2}}' \
       | ooc apply -f - >/dev/null
-    log "secrets: ensured Secret $fed_secret in $ns"
+    log "secrets: reconciled Secret $fed_secret in $ns"
   fi
-else
-  log "secrets: both confidential clients exist; live secrets are preserved"
 fi
 
 # ------------------------------------------------------------------------ render
@@ -344,18 +369,24 @@ if [[ $verify_only -eq 0 ]]; then
       log "trust: Secret $ca_secret already carries the grid serving chain"
     else
       if [[ $dry_run -eq 1 ]]; then
-        plan+=("store the grid serving chain in Secret $ca_secret in $trust_ns (label osac.openshift.io/ca-bundle=additional) and restart $deploy_name")
+        plan+=("store the grid serving chain in Secret $ca_secret in $trust_ns (label osac.openshift.io/ca-bundle=additional)")
       else
         CA=$(cat "$work/grid-chain.pem") NS=$trust_ns NAME=$ca_secret jq -n \
           '{apiVersion: "v1", kind: "Secret", type: "Opaque",
             metadata: {name: env.NAME, namespace: env.NS,
                        labels: {"osac.openshift.io/ca-bundle": "additional"}},
             data: {"ca.crt": env.CA | @base64}}' | ooc apply -f - >/dev/null
-        log "trust: stored the grid serving chain in $ca_secret; waiting for trust-manager to sync ca-bundle"
-        synced=0
-        for _ in $(seq 1 60); do
-          ooc get cm ca-bundle -n "$ns" -o jsonpath='{.data.bundle\.pem}' >"$work/bundle-live.pem" 2>/dev/null || true
-          if python3 - "$work/bundle-live.pem" "$work/grid-chain.pem" <<'PY'
+        log "trust: stored the grid serving chain in $ca_secret"
+      fi
+    fi
+
+    # The Secret matching is not proof that Keycloak trusts the grid chain: a
+    # previous run may have died between the Secret write and the bundle sync
+    # or the restart, and a rerun used to skip both. Verify the live bundle on
+    # every run and restart only when the running pod predates its content.
+    bundle_has_chain() {
+      ooc get cm ca-bundle -n "$ns" -o jsonpath='{.data.bundle\.pem}' >"$work/bundle-live.pem" 2>/dev/null || true
+      python3 - "$work/bundle-live.pem" "$work/grid-chain.pem" <<'PY'
 import sys
 
 bundle = open(sys.argv[1]).read()
@@ -363,10 +394,39 @@ chain = open(sys.argv[2]).read()
 certs = [c for c in chain.split("-----END CERTIFICATE-----") if "BEGIN CERTIFICATE" in c]
 sys.exit(0 if any(cert in bundle for cert in certs) else 1)
 PY
-          then synced=1; break; fi
-          sleep 5
-        done
-        [[ $synced -eq 1 ]] || die "trust-manager did not merge $ca_secret into cm/ca-bundle within 300s"
+    }
+    pod_selector=$(ooc get deploy "$deploy_name" -n "$ns" -o json 2>/dev/null \
+      | jq -r '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")' || true)
+    # Keycloak loads the truststore at startup. trust-manager (field manager
+    # "trust-manager") skips no-op writes, so its managedFields timestamp on
+    # cm/ca-bundle is when the current bundle content landed; the running pod
+    # trusts the grid chain only if it started after that.
+    trust_current() {
+      local bundle_write pod_start
+      [[ -n $pod_selector ]] || return 1
+      bundle_write=$(ooc get cm ca-bundle -n "$ns" -o json --show-managed-fields 2>/dev/null \
+        | jq -r '[.metadata.managedFields[]? | select(.manager == "trust-manager") | .time] | max // empty' || true)
+      [[ -n $bundle_write ]] || return 1
+      pod_start=$(ooc get pods -n "$ns" -l "$pod_selector" -o json 2>/dev/null \
+        | jq -r '[.items[].status.startTime] | max // empty' || true)
+      [[ -n $pod_start && $pod_start > $bundle_write ]]
+    }
+    if [[ $dry_run -eq 1 ]]; then
+      if ! bundle_has_chain; then
+        plan+=("wait for trust-manager to merge $ca_secret into cm/ca-bundle and restart $deploy_name")
+      elif ! trust_current; then
+        plan+=("restart $deploy_name to load the current ca-bundle")
+      fi
+    else
+      synced=0
+      for _ in $(seq 1 60); do
+        if bundle_has_chain; then synced=1; break; fi
+        sleep 5
+      done
+      [[ $synced -eq 1 ]] || die "trust-manager did not merge $ca_secret into cm/ca-bundle within 300s"
+      if trust_current; then
+        log "trust: $deploy_name already runs with the current ca-bundle"
+      else
         ooc rollout restart "deploy/$deploy_name" -n "$ns" >/dev/null
         log "trust: restarting $deploy_name for the new truststore"
         ooc rollout status "deploy/$deploy_name" -n "$ns" --timeout=300s >/dev/null
@@ -412,7 +472,6 @@ if [[ $verify_only -eq 0 ]]; then
     secret=
     [[ $cid == openshift-oauth-osac ]] && secret=$osac_hub_secret
     [[ $cid == maas-osac ]] && secret=$maosac_secret
-    [[ $secret == preserved ]] && secret=
     if [[ -z $id ]]; then
       plan+=("create client $cid")
       if [[ $dry_run -eq 0 ]]; then
@@ -442,7 +501,7 @@ if [[ $verify_only -eq 0 ]]; then
     else
       plan+=("create group $gname")
       if [[ $dry_run -eq 0 ]]; then
-        jq --arg n "$gname" '{name: $n, path: "/\($n)"}' | api -X POST -H 'Content-Type: application/json' --data-binary @- "$admin_base/groups" >/dev/null \
+        jq -n --arg n "$gname" '{name: $n, path: "/\($n)"}' | api -X POST -H 'Content-Type: application/json' --data-binary @- "$admin_base/groups" >/dev/null \
           || die "creating group $gname failed"
       fi
     fi
@@ -498,17 +557,22 @@ PY
     grid_admin_base="$grid_base/admin/realms/$tenant"
     bid=$(gapi "$grid_admin_base/clients?clientId=saas-broker" | jq -r 'if type == "array" then .[0].id // empty else empty end')
     [[ -n $bid ]] || die "saas-broker client missing in grid realm $tenant"
-    redirects=$(gapi "$grid_admin_base/clients/$bid" | jq -r 'if type == "object" then .redirectUris[] else empty end')
+    gapi "$grid_admin_base/clients/$bid" >"$work/broker-rep.json"
+    redirects=$(jq -r 'if type == "object" then .redirectUris[] else empty end' "$work/broker-rep.json")
+    [[ -n $redirects ]] || die "cannot read saas-broker redirectUris in grid realm $tenant"
     if grep -qxF "$endpoint" <<<"$redirects"; then
       plan+=("saas-broker in $tenant already trusts $endpoint")
     else
       plan+=("add $endpoint to saas-broker in $tenant")
       if [[ $dry_run -eq 0 ]]; then
-        gapi "$grid_admin_base/clients/$bid" >"$work/broker-rep.json"
         REDIRECTS=$(printf '%s\n%s' "$redirects" "$endpoint")
         jq --arg r "$REDIRECTS" '.redirectUris = ($r | split("\n"))' "$work/broker-rep.json" >"$work/broker-rep-new.json"
-        gapi -X PUT -H 'Content-Type: application/json' --data-binary @"$work/broker-rep-new.json" "$grid_admin_base/clients/$bid" >/dev/null \
-          || die "updating saas-broker redirects in $tenant failed"
+        st=$(gapi -X PUT -H 'Content-Type: application/json' --data-binary @"$work/broker-rep-new.json" \
+          -o /dev/null -w '%{http_code}' "$grid_admin_base/clients/$bid")
+        [[ $st == 2* ]] || die "updating saas-broker redirects in $tenant failed with HTTP $st"
+        saved=$(gapi "$grid_admin_base/clients/$bid" | jq -r 'if type == "object" then .redirectUris[] else empty end')
+        grep -qxF "$endpoint" <<<"$saved" \
+          || die "saas-broker in $tenant did not persist $endpoint (redirectUris: $(printf '%s ' $saved))"
       fi
     fi
   done

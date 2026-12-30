@@ -45,5 +45,7 @@ spec:
       clientID: openshift-oauth-osac
       clientSecret:
         name: osac-federation
-      issuer: https://keycloak-keycloak.apps.ai-dev05.kni.syseng.devcluster.openshift.com/realms/osac
+      # Placeholder: the kustomization in this directory overwrites it from
+      # maas-osac-oidc-config's issuerUrl (the single source of truth).
+      issuer: https://replaced-by-kustomize.invalid/realms/osac
     type: OpenID

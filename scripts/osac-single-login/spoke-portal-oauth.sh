@@ -96,6 +96,13 @@ kc_curl() { if [[ $kc_tls_verify == 1 ]]; then curl -fsS "$@"; else curl -ksS "$
 
 # --- issuer, client secret, CA: lab mints from the grid hub, production
 # --- consumes them from the OSAC cluster (provision-osac-realm.sh's output).
+# The callback host is needed by both branches (the lab branch registers it on
+# the Keycloak client below, both verify against it at the end), so resolve it
+# before the split: lib.sh sets -u, and the lab redirectUris loop would
+# otherwise expand $oauthhost while it is still unset.
+oauthhost=$(soc get route oauth-openshift -n openshift-authentication -o jsonpath='{.spec.host}')
+[[ -n $oauthhost ]] || die "route oauth-openshift missing on the spoke: not an OpenShift cluster?"
+
 ooc() {
   local -a oc_args=()
   [[ -n $osac_kubeconfig ]] && oc_args+=(--kubeconfig "$osac_kubeconfig")
@@ -118,8 +125,12 @@ if [[ -n $prod ]]; then
   fi
   grep -q -- '-----BEGIN CERTIFICATE-----' "$ca_pem" \
     || die "no CA derived for $issuer: set OSAC_CA_FILE to a PEM that verifies it"
-  curl -sS --cacert "$ca_pem" -o /dev/null "$issuer/.well-known/openid-configuration" \
+  discovery=$(curl -fsS --cacert "$ca_pem" "$issuer/.well-known/openid-configuration") \
     || die "realm discovery at $issuer failed with the derived CA: set OSAC_CA_FILE if the endpoint needs a custom CA"
+  discovered_issuer=$(printf '%s' "$discovery" | jq -r .issuer) \
+    || die "realm discovery at $issuer is not a JSON OIDC discovery document"
+  [[ $discovered_issuer == "$issuer" ]] \
+    || die "realm discovery at $issuer advertises issuer $discovered_issuer, expected $issuer"
   log "production: consuming realm $issuer (secret and CA from the OSAC cluster)"
 else
   hoc get route "$kc_route" -n $ns >/dev/null 2>&1 || die "route $kc_route not found in $ns (set KEYCLOAK_ROUTE)"
@@ -171,8 +182,6 @@ fi
 # --- spoke side: trust material, credentials, OAuth CR ----------------------
 # Refresh the client secret: the selected Keycloak instance may differ from the
 # one previously configured on the spoke.
-oauthhost=$(soc get route oauth-openshift -n openshift-authentication -o jsonpath='{.spec.host}')
-[[ -n $oauthhost ]] || die "route oauth-openshift missing on the spoke: not an OpenShift cluster?"
 KCS=$kcs jq -n '{apiVersion:"v1", kind:"Secret", type:"Opaque",
   metadata:{name:"osac-oidc-client-secret", namespace:"openshift-config"},
   stringData:{clientSecret:env.KCS}}' | soc apply -f - >/dev/null

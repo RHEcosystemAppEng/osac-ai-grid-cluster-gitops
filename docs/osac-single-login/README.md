@@ -309,6 +309,44 @@ The spoke flow gained the same production mode: with `OSAC_ISSUER` set, it
 consumes the client secret and CA from the OSAC cluster and never mutates the
 realm (see [Legacy spoke OpenShift OAuth flow](#legacy-spoke-openshift-oauth-flow)).
 
+### Cached trust and RBAC state (restarts needed after cutover)
+
+Two components cache state that the cutover or a later CA rotation
+invalidates. Both were hit and handled during the validation of this change.
+
+**Authorino caches its OIDC provider CA pool at startup.** After re-minting
+`osac-federation-ca` (or any later realm CA rotation), the `home-keycloak-ca`
+ConfigMaps in `kuadrant-system` and `redhat-ai-gateway-infra` already carry the
+new CA, but tokens keep failing validation with x509 / signature errors until
+the controller restarts:
+
+```bash
+oc -n kuadrant-system rollout restart deploy/authorino
+oc -n kuadrant-system rollout status deploy/authorino
+```
+
+Verify recovery with a fresh token: the MaaS smoke's `/v1/models` probe
+returns 200 and no x509 errors appear in `oc -n kuadrant-system logs
+deploy/authorino`.
+
+**The ACM policy propagator caches template-resolution failures.** The
+`grc-policy-propagator` resolves `fromConfigMap` / `fromSecret` hub templates
+through a list/watch cache. If it rendered the rhoai policies before the
+templating Role existed (or before the referenced ConfigMap or Secret was
+minted), it keeps serving the cached failure: raw `{{hub …}}` template strings
+reach local-cluster's propagated policies and the ConfigurationPolicies stay
+NonCompliant even after the RBAC or trust material is correct on the hub.
+Restart it after fixing the underlying RBAC or trust gap:
+
+```bash
+oc -n open-cluster-management rollout restart deploy/grc-policy-propagator
+oc -n open-cluster-management rollout status deploy/grc-policy-propagator
+```
+
+Verify recovery: the three federation ConfigurationPolicies and the parent
+`rhoai-ingress-clusters` policy return to Compliant, and the propagated
+policies on the spokes no longer contain raw `{{hub …}}` markers.
+
 ### Hand hub OAuth secret to the BFF
 
 ```bash
@@ -361,7 +399,11 @@ The OSAC-owned `maas-osac` client secret is retrieved from the OSAC Keycloak
 admin UI; the current `keycloak-client-secrets` Secret contains automation
 clients and has no `maas-osac` key. An operator enters the secret at a hidden
 prompt and mints it into the hub Secret `maas-db/maas-osac-client-secret`; the
-`maas-osac-oidc-config` ConfigMap supplies the issuer URL. Like the realm CA,
+`maas-osac-oidc-config` ConfigMap supplies the issuer URL. That ConfigMap is
+the single source of truth for the issuer: it lives in the `osac-federation`
+Application, whose kustomization injects its `issuerUrl` into the hub OAuth
+IdP, while the MaaS policy reads it live via `fromConfigMap` (retarget by
+editing that one value). Like the realm CA,
 the client secret is runtime material: it rotates with the realm, so it is
 never committed, and the MaaS chain depends on this mint step.
 
@@ -376,7 +418,10 @@ unset maas_osac_client_secret
 
 With the sealed client secret gone, the Sealed Secrets controller has no
 consumer; remove its Application and the `sealed-secrets` namespace from the
-hub once the SealedSecret is pruned.
+hub once the SealedSecret is pruned. Removing the namespace also deletes the
+private sealing key, which makes the old ciphertext unrecoverable: see the
+[Rollback](#rollback) section for the recovery procedure and for exporting the
+key first when ciphertext recovery must stay possible.
 
 Before relying on the issuer switch, verify a fresh `maas-osac` access token
 contains `aud: maas-api`, `token_use: access`, `groups`, and a **top-level**
@@ -407,6 +452,21 @@ Revert the AITenant policy commit; the policy re-enforces `saas` /
 `tenant-demo` and the gateway follows. Tokens from `saas` / `tenant-demo`
 stop working on the tenant as soon as the `osac` policy merges, until clients
 move to the `osac` realm.
+
+Restoring the previous SealedSecret ciphertext from Git history additionally
+requires the controller's private sealing key
+(`sealed-secrets/sealed-secrets-key`), and removing the `sealed-secrets`
+namespace removes that key. This hub therefore treats the old ciphertext as
+unrecoverable: the intended recovery for the client secret is re-minting it
+from the OSAC Keycloak admin UI as described above, not decrypting the old
+manifest. On a hub where ciphertext recovery must stay possible, export the
+sealing key before deleting the namespace (the backup decrypts every
+SealedSecret this controller ever sealed, so store it like a credential):
+
+```bash
+oc -n sealed-secrets get secret -l sealedsecrets.bitnami.com/sealed-secrets-key=true \
+  -o yaml > sealed-secrets-key-backup.yaml
+```
 
 ## Organizations (leave `saas`; tenants live in `osac`)
 

@@ -8,9 +8,10 @@ rebuilt hub can be restored. Deliberately **hub-only**; see "Spokes" below.
 
 | File | Resource | Notes |
 |---|---|---|
+| `manifests/05-…oidc-config…yaml` | `ConfigMap/maas-db/maas-osac-oidc-config` | The **single source of truth** for the OSAC issuer URL: the kustomization injects its `issuerUrl` into `30-hub-oauth.yaml`, and the rhoai ingress-clusters policy reads it live via `fromConfigMap`. |
 | `manifests/10-…crb…yaml` | `ClusterRoleBinding/ai-grid-osac-provider-admin` | Binds the osac realm's `ai-grid-provider-admins` group (IdP `groups` claim) to the provider-admin ClusterRole (owned by `apps/console`). |
 | `manifests/20-…oauthclient…yaml` | `OAuthClient/ai-grid-proxy` | The BFF's hub-OAuth silent-login client. **Committed without its `secret` value.** |
-| `manifests/30-hub-oauth.yaml` | `OAuth/cluster` identityProviders | The **complete** list — `googleidp` (pre-existing, kept so Argo owns the list) + `osac` — so Argo cannot fight live drift. IdP order is the login-page order. |
+| `manifests/30-hub-oauth.yaml` | `OAuth/cluster` identityProviders | The **complete** list — `googleidp` (pre-existing, kept so Argo owns the list) + `osac` — so Argo cannot fight live drift. IdP order is the login-page order. The `osac` IdP's `issuer` is a placeholder overwritten at render time from the `05-…` ConfigMap (`manifests/kustomization.yaml`). |
 
 ## What is deliberately NOT in git
 

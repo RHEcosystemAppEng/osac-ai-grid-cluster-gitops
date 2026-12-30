@@ -1,0 +1,24 @@
+# One parameterization point for the OSAC realm issuer: 05-maas-osac-oidc-config
+# is the single source of truth. The replacement copies data.issuerUrl into the
+# hub OAuth IdP below (the `osac` IdP in 30-hub-oauth.yaml, matched by its
+# `name` field), and the rhoai ingress-clusters policy reads the same ConfigMap
+# live via fromConfigMap, so hub OAuth and MaaS stay consistent. Retarget the
+# deployment by editing the ConfigMap's issuerUrl, never this file.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 05-maas-osac-oidc-config.yaml
+  - 10-hub-crb-ai-grid-osac-provider-admin.yaml
+  - 20-hub-oauthclient-ai-grid-proxy.yaml
+  - 30-hub-oauth.yaml
+replacements:
+  - source:
+      kind: ConfigMap
+      name: maas-osac-oidc-config
+      fieldPath: data.issuerUrl
+    targets:
+      - select:
+          kind: OAuth
+          name: cluster
+        fieldPaths:
+          - spec.identityProviders.[name=osac].openID.issuer

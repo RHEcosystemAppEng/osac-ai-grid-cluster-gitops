@@ -28,7 +28,10 @@ users:
 # `dec-preview`, not `dec` (OSAC-9639): the console's fulfillment service
 # deleted the catalog model `dec` (2026-12-18), and this repo does not squat
 # console-owned model names. dec-preview is the repo-durable entry over the
-# same grid-provider backend (targetModel: dec).
+# same grid-provider backend (targetModel: dec). The backend that serves
+# targetModel `dec` is repo-managed separately: apps/acm-models/dec deploys
+# LLMInferenceService/dec to the inference spokes (acm-models-dec
+# ApplicationSet, OSAC-9644); this file only holds the entitlements.
 apiVersion: maas.opendatahub.io/v1alpha1
 kind: MaaSSubscription
 metadata:

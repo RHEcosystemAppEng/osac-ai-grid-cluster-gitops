@@ -1,0 +1,215 @@
+# Compatibility for the multicluster-observability-addon on Cluster Observability Operator
+# 1.5.7+. COO's ValidatingAdmissionPolicy authorize-cr-writes.observability.openshift.io
+# requires a writer of its guarded CRs to also hold the same verb on the matching
+# authorization.observability.openshift.io virtual resource. The addon's ManifestWorks are
+# applied by the klusterlet work agent (klusterlet-work-sa), which has no such grant, so
+# the PrometheusAgent collectors never deploy on the spokes (zero spoke metrics reach the
+# hub) and every PersesDashboard/PersesDatasource fails on the hub. The hub's own
+# collectors applied before the VAP existed and would wedge on their next spec change.
+# The perses grants stay hub-only: those namespaces exist nowhere else. The crossnamespace
+# subresource comes from the user-workload collector's cluster-wide
+# scrapeConfigNamespaceSelector, which the VAP validates separately. The sibling policy
+# apps/rhoai-prerequisites/hub/17-coo-perses-authz-policy.yaml covers RHOAI's writers the
+# same way. Retire after MCO ships equivalent access grants.
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: mco-coo-authz-compat
+  namespace: open-cluster-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  clusterSets:
+    - global
+  # Exactly the clusters where the observability addon is registered; the label value is
+  # "available" or "unhealthy", never match on it.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchExpressions:
+            - key: feature.open-cluster-management.io/addon-multicluster-observability-addon
+              operator: Exists
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: mco-coo-authz-compat
+  namespace: open-cluster-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  disabled: false
+  remediationAction: enforce
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: mco-coo-authz-compat
+        spec:
+          remediationAction: enforce
+          severity: medium
+          # Keep the grant if the addon is later disabled; uninstall removes the namespace.
+          pruneObjectBehavior: None
+          object-templates:
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: rbac.authorization.k8s.io/v1
+                kind: Role
+                metadata:
+                  name: mco-coo-authz-compat
+                  namespace: open-cluster-management-agent-addon
+                rules:
+                  # Virtual resources: COO's admission policy only runs an authorizer check against them.
+                  - apiGroups: [authorization.observability.openshift.io]
+                    resources: [prometheusagents, prometheusagents/crossnamespace]
+                    verbs: [create, update, delete]
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: rbac.authorization.k8s.io/v1
+                kind: RoleBinding
+                metadata:
+                  name: mco-coo-authz-compat
+                  namespace: open-cluster-management-agent-addon
+                roleRef:
+                  apiGroup: rbac.authorization.k8s.io
+                  kind: Role
+                  name: mco-coo-authz-compat
+                subjects:
+                  # Applies the addon's ManifestWorks on every cluster, the hub included.
+                  - kind: ServiceAccount
+                    name: klusterlet-work-sa
+                    namespace: open-cluster-management-agent
+---
+apiVersion: cluster.open-cluster-management.io/v1beta1
+kind: Placement
+metadata:
+  name: mco-coo-authz-compat-hub
+  namespace: open-cluster-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  clusterSets:
+    - global
+  # The perses CRs and their namespaces exist only on the hub.
+  predicates:
+    - requiredClusterSelector:
+        labelSelector:
+          matchLabels:
+            local-cluster: "true"
+  tolerations:
+    - key: cluster.open-cluster-management.io/unreachable
+      operator: Exists
+    - key: cluster.open-cluster-management.io/unavailable
+      operator: Exists
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: Policy
+metadata:
+  name: mco-coo-authz-compat-perses
+  namespace: open-cluster-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  disabled: false
+  remediationAction: enforce
+  policy-templates:
+    - objectDefinition:
+        apiVersion: policy.open-cluster-management.io/v1
+        kind: ConfigurationPolicy
+        metadata:
+          name: mco-coo-authz-compat-perses
+        spec:
+          remediationAction: enforce
+          severity: medium
+          pruneObjectBehavior: None
+          object-templates:
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: rbac.authorization.k8s.io/v1
+                kind: Role
+                metadata:
+                  name: mco-coo-authz-compat
+                  namespace: open-cluster-management-observability
+                rules:
+                  - apiGroups: [authorization.observability.openshift.io]
+                    resources: [persesdashboards, persesdatasources]
+                    verbs: [create, update, delete]
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: rbac.authorization.k8s.io/v1
+                kind: RoleBinding
+                metadata:
+                  name: mco-coo-authz-compat
+                  namespace: open-cluster-management-observability
+                roleRef:
+                  apiGroup: rbac.authorization.k8s.io
+                  kind: Role
+                  name: mco-coo-authz-compat
+                subjects:
+                  - kind: ServiceAccount
+                    name: klusterlet-work-sa
+                    namespace: open-cluster-management-agent
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: rbac.authorization.k8s.io/v1
+                kind: Role
+                metadata:
+                  name: mco-coo-authz-compat
+                  namespace: observability-analytics
+                rules:
+                  - apiGroups: [authorization.observability.openshift.io]
+                    resources: [persesdashboards, persesdatasources]
+                    verbs: [create, update, delete]
+            - complianceType: mustonlyhave
+              objectDefinition:
+                apiVersion: rbac.authorization.k8s.io/v1
+                kind: RoleBinding
+                metadata:
+                  name: mco-coo-authz-compat
+                  namespace: observability-analytics
+                roleRef:
+                  apiGroup: rbac.authorization.k8s.io
+                  kind: Role
+                  name: mco-coo-authz-compat
+                subjects:
+                  - kind: ServiceAccount
+                    name: klusterlet-work-sa
+                    namespace: open-cluster-management-agent
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: mco-coo-authz-compat
+  namespace: open-cluster-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: mco-coo-authz-compat
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: mco-coo-authz-compat
+---
+apiVersion: policy.open-cluster-management.io/v1
+kind: PlacementBinding
+metadata:
+  name: mco-coo-authz-compat-hub
+  namespace: open-cluster-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+placementRef:
+  apiGroup: cluster.open-cluster-management.io
+  kind: Placement
+  name: mco-coo-authz-compat-hub
+subjects:
+  - apiGroup: policy.open-cluster-management.io
+    kind: Policy
+    name: mco-coo-authz-compat-perses
